@@ -12,6 +12,9 @@
       --term-yellow: #ffff00;
       --panel-border: 1px solid #00ff41;
     }
+    * {
+      box-sizing: border-box;
+    }
     body {
       background-color: var(--bg-color);
       color: var(--term-green);
@@ -24,7 +27,7 @@
       grid-template-rows: auto 1fr 1fr;
       gap: 15px;
       height: 100vh;
-      box-sizing: border-box;
+      overflow: hidden;
     }
     .panel {
       border: var(--panel-border);
@@ -42,10 +45,10 @@
       font-weight: bold;
       text-transform: uppercase;
       letter-spacing: 2px;
+      flex-shrink: 0;
     }
     
-    /* --- GRID LAYOUT MAPPING --- */
-    .overview { grid-column: 1 / -1; grid-row: 1; }
+    .overview { grid-column: 1 / -1; grid-row: 1; height: 300px; }
     .deauth { grid-column: 1 / 2; grid-row: 2; }
     .jamming { grid-column: 2 / 3; grid-row: 2; }
     .sniffing { grid-column: 1 / 2; grid-row: 3; }
@@ -54,28 +57,97 @@
     .overview-content {
       display: flex;
       flex-direction: row;
-      gap: 20px;
+      gap: 15px;
       flex-grow: 1;
+      height: 100%;
+      min-height: 0;
     }
     .overview-left {
-      flex: 1;
+      flex: 1.3;
       display: flex;
       flex-direction: column;
+      min-width: 160px;
     }
+    .overview-terminal {
+      flex: 1.4;
+      display: flex;
+      flex-direction: column;
+      border: 1px solid var(--term-dim);
+      background: rgba(0, 10, 0, 0.8);
+      padding: 10px;
+      font-family: 'Courier New', Courier, monospace;
+      font-size: 11px;
+      position: relative;
+      min-width: 0;
+      min-height: 0;
+      overflow: hidden;
+    }
+    .overview-terminal .panel-header {
+      border-bottom: 1px dashed var(--term-dim);
+      padding-bottom: 5px;
+      margin-bottom: 5px;
+      font-weight: bold;
+      text-transform: uppercase;
+      letter-spacing: 2px;
+      color: var(--term-green);
+      flex-shrink: 0;
+    }
+    .terminal-output {
+      flex-grow: 1;
+      overflow-y: scroll;
+      overflow-x: hidden;
+      color: var(--term-green);
+      line-height: 1.1;
+      white-space: pre-wrap;
+      overflow-wrap: break-word;
+      scrollbar-width: thin;
+      scrollbar-color: var(--term-dim) var(--bg-color);
+      min-height: 0;
+      height: 100%;
+    }
+    .terminal-output::-webkit-scrollbar { width: 8px; }
+    .terminal-output::-webkit-scrollbar-track { background: var(--bg-color); }
+    .terminal-output::-webkit-scrollbar-thumb { background: var(--term-dim); border-radius: 4px; }
+    .terminal-line { margin: 0; padding: 0; }
+    .terminal-line.success { color: #00ffff; text-shadow: 0 0 4px #00ffff; }
+    .terminal-line.info { color: var(--term-dim); }
+    .terminal-line.warn { color: var(--term-yellow); }
+    
+    .cyber-btn {
+      background: transparent;
+      color: var(--term-green);
+      border: 1px solid var(--term-green);
+      padding: 8px 16px;
+      font-family: inherit;
+      font-size: 12px;
+      cursor: pointer;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      transition: all 0.2s;
+      box-shadow: 0 0 5px rgba(0, 255, 65, 0.2);
+    }
+    .cyber-btn:hover { 
+      background: var(--term-green); 
+      color: var(--bg-color); 
+      box-shadow: 0 0 15px rgba(0, 255, 65, 0.6);
+    }
+
     .overview-right {
-      flex: 0.45;
+      flex: 1.3;
       min-width: 160px;
       display: flex;
       flex-direction: row;
       gap: 8px;
       border-left: 1px dashed var(--term-dim);
       padding-left: 15px;
+      min-height: 0;
     }
     .graph-container {
       flex: 1;
       display: flex;
       flex-direction: column;
       min-width: 0;
+      min-height: 0;
     }
     
     .data-row { display: flex; justify-content: space-between; margin-bottom: 6px; }
@@ -193,6 +265,14 @@
         <div class="data-row"><span class="label">WIFI CH:</span> <span class="value" id="wifiCh">-</span></div>
         <div class="status-bar" id="serialLog">Waiting for connection...</div>
       </div>
+      
+      <div class="overview-terminal">
+        <div class="panel-header">[ HANDSHAKE TERMINAL ]</div>
+        <div id="handshakeTerminal" class="terminal-output">
+> Initializing passive EAPOL sniffer...
+> Monitoring 2.4GHz band for 4-way handshakes...
+> Awaiting natural client connections...</div>
+      </div>
 
       <div class="overview-right">
         <div class="graph-container">
@@ -229,7 +309,6 @@
     <div class="history-container" id="jamHistory"></div>
   </div>
   
-  <!-- SPLIT SNIFFING SECTION: LEFT PANEL -->
   <div class="panel sniffing">
     <div class="panel-header">[ WIRELESS DEVICE SNIFFING ]</div>
     <div class="data-row"><span class="label">TOTAL PACKETS:</span> <span class="value" id="sniffTotalPackets">0</span></div>
@@ -241,7 +320,6 @@
     <div class="data-row"><span class="label">LAST DATA:</span> <span class="value" id="lastSniffData" style="font-size: 10px; opacity: 0.7;">WAITING...</span></div>
   </div>
 
-  <!-- SPLIT SNIFFING SECTION: RIGHT PANEL -->
   <div class="panel sniff-history">
     <div class="panel-header">[ DEVICE SNIFFING HISTORY ]</div>
     <div class="history-container" id="sniffHistory"></div>
@@ -268,6 +346,12 @@
     let newWaterfallLineReady = false;
 
     let noSignalColor = '#002200'; 
+    
+    let capturedEapolFrames = [];
+    let eapolCount = 0;
+    let handshakeTimer = null;
+    let lastBssid = '';
+    let handshakeSaveCount = 0;
 
     connectBtn.addEventListener('click', async () => {
       if (!("serial" in navigator)) {
@@ -345,6 +429,21 @@
       const min = String(now.getMinutes()).padStart(2, '0');
       const s = String(now.getSeconds()).padStart(2, '0');
       return `${y}-${m}-${d} ${h}:${min}:${s}`;
+    }
+
+    function logToTerminal(message, type = 'info') {
+      const terminal = document.getElementById('handshakeTerminal');
+      const line = document.createElement('div');
+      line.className = `terminal-line ${type}`;
+      const timeStr = getTimestamp().split(' ')[1];
+      line.textContent = `[${timeStr}] ${message}`;
+      terminal.appendChild(line);
+      
+      while (terminal.childNodes.length > 100) {
+        terminal.removeChild(terminal.firstChild);
+      }
+      
+      terminal.scrollTop = terminal.scrollHeight;
     }
 
     const canvas = document.getElementById('spectrumCanvas');
@@ -491,7 +590,6 @@
             let color = '#00ff41';
             if (val > 35) color = '#ff0040';
             wfCtx.fillStyle = color;
-            // Adjusted to lose 1px on the left and 1px on the right for cleaner grid alignment
             wfCtx.fillRect(i * colWidth + 1, wfGraphHeight - 1, colWidth - 2, 1);
           }
         }
@@ -503,7 +601,6 @@
     
     requestAnimationFrame(animate);
 
-    // Refactored to use a data object for cleaner, safer argument passing
     function addHistoryEntry(containerId, type, dataObj) {
       const container = document.getElementById(containerId);
       const timeStr = getTimestamp();
@@ -515,7 +612,6 @@
       if (type === 'DEAUTH') {
         const src = dataObj.src || 'UNKNOWN';
         const dst = dataObj.dst || 'UNKNOWN';
-        // Changed: Removed flexbox, buttons now flow inline with text and wrap together
         details = `<div>
                      <span class="history-time">[${timeStr}]</span> <span class="history-type warning">${type}</span> 
                      <span style="color: var(--term-dim);">SRC:</span> ${src} <span style="color: var(--term-dim);">|</span> <span style="color: var(--term-dim);">DST:</span> ${dst}
@@ -526,7 +622,6 @@
                    </div>`;
       } else if (type === 'JAMMING') {
         const statusDisplay = dataObj.status ? `Status: <span style="color:${dataObj.status === 'JAM DETECTED' ? '#ff0040' : 'var(--term-yellow)'}">${dataObj.status}</span> | ` : '';
-        // Strict 1-line layout for Jamming
         details = `<span class="history-time">[${timeStr}]</span> <span class="history-type warning">${type}</span> <span style="color: var(--term-dim); font-size: 10px;">| ${statusDisplay}Noisy Ch: ${dataObj.noisyCh}/100 | Intensity: ${dataObj.intensity}% | Flood: ${dataObj.flood ? 'YES' : 'NO'}</span>`;
       } else if (type === 'SNIFFER') {
         const src = dataObj.src || 'UNKNOWN';
@@ -546,9 +641,31 @@
         if (dstBtn) actionButtons += dstBtn;
         actionButtons = actionButtons.trim();
 
-        // Changed: Removed flexbox, everything flows inline and wraps together naturally
         details = `<div>
                      <span class="history-time">[${timeStr}]</span> <span class="history-type warning">${type}</span> <span style="color: var(--term-dim); font-size: 10px;">| Type: ${frameType} | Len: ${len} bytes | Data: ${hexData}</span><br>
+                     <span style="color: var(--term-dim);">BSSID:</span> ${bssid} | <span style="color: var(--term-dim);">SRC:</span> ${src} <span style="color: var(--term-dim);">|</span> <span style="color: var(--term-dim);">DST:</span> ${dst} ${actionButtons}
+                   </div>`;
+      } else if (type === 'EAPOL') {
+        const src = dataObj.src || 'UNKNOWN';
+        const dst = dataObj.dst || 'UNKNOWN';
+        const bssid = dataObj.bssid || 'UNKNOWN';
+        const len = dataObj.len || 0;
+        const frameType = dataObj.frameType || 'EAPOL-Key';
+        const hexData = dataObj.hexData || '';
+
+        // Build OUI buttons exactly like the SNIFFER branch
+        let srcBtn = (src !== 'Mac undetected' && src !== 'UNKNOWN') ? `<button class="ignore-btn oui-btn" data-mac="${src}">OUI SRC</button>` : '';
+        let dstBtn = (dst !== 'Mac undetected' && dst !== 'UNKNOWN') ? `<button class="ignore-btn oui-btn" data-mac="${dst}">OUI DST</button>` : '';
+        let bssidBtn = (bssid !== 'Mac undetected' && bssid !== 'UNKNOWN') ? `<button class="ignore-btn oui-btn" data-mac="${bssid}">OUI BSSID</button>` : '';
+
+        let actionButtons = '';
+        if (bssidBtn) actionButtons += bssidBtn + ' ';
+        if (srcBtn) actionButtons += srcBtn + ' ';
+        if (dstBtn) actionButtons += dstBtn;
+        actionButtons = actionButtons.trim();
+
+        details = `<div>
+                     <span class="history-time">[${timeStr}]</span> <span class="history-type" style="color: #00ffff;">${type}</span> <span style="color: var(--term-dim); font-size: 10px;">| Type: ${frameType} | Len: ${len} bytes | Data: ${hexData}</span><br>
                      <span style="color: var(--term-dim);">BSSID:</span> ${bssid} | <span style="color: var(--term-dim);">SRC:</span> ${src} <span style="color: var(--term-dim);">|</span> <span style="color: var(--term-dim);">DST:</span> ${dst} ${actionButtons}
                    </div>`;
       }
@@ -561,7 +678,108 @@
       }
     }
 
+    function hexToBytes(hex) {
+      const bytes = new Uint8Array(hex.length / 2);
+      for (let i = 0; i < hex.length; i += 2) {
+        bytes[i / 2] = parseInt(hex.substr(i, 2), 16);
+      }
+      return bytes;
+    }
+
+    function downloadPcap() {
+      if (capturedEapolFrames.length === 0) {
+        logToTerminal("Error: No EAPOL frames in buffer.", "warn");
+        return;
+      }
+      
+      handshakeSaveCount++;
+      logToTerminal(`[${handshakeSaveCount}] Assembling PCAP file...`, "info");
+      
+      const globalHeader = new Uint8Array([
+        0xD4, 0xC3, 0xB2, 0xA1, 0x02, 0x00, 0x04, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0xFF, 0xFF, 0x00, 0x00, 0x69, 0x00, 0x00, 0x00
+      ]);
+      
+      const records = [];
+      for (const frame of capturedEapolFrames) {
+        const rawBytes = hexToBytes(frame.data);
+        const recordHeader = new Uint8Array(16);
+        const ts_sec = Math.floor(frame.timestamp / 1000);
+        const ts_usec = (frame.timestamp % 1000) * 1000;
+        
+        recordHeader[0] = ts_sec & 0xFF; recordHeader[1] = (ts_sec >> 8) & 0xFF;
+        recordHeader[2] = (ts_sec >> 16) & 0xFF; recordHeader[3] = (ts_sec >> 24) & 0xFF;
+        recordHeader[4] = ts_usec & 0xFF; recordHeader[5] = (ts_usec >> 8) & 0xFF;
+        recordHeader[6] = (ts_usec >> 16) & 0xFF; recordHeader[7] = (ts_usec >> 24) & 0xFF;
+        recordHeader[8] = rawBytes.length & 0xFF; recordHeader[9] = (rawBytes.length >> 8) & 0xFF;
+        recordHeader[10] = (rawBytes.length >> 16) & 0xFF; recordHeader[11] = (rawBytes.length >> 24) & 0xFF;
+        recordHeader[12] = rawBytes.length & 0xFF; recordHeader[13] = (rawBytes.length >> 8) & 0xFF;
+        recordHeader[14] = (rawBytes.length >> 16) & 0xFF; recordHeader[15] = (rawBytes.length >> 24) & 0xFF;
+        
+        records.push(recordHeader);
+        records.push(rawBytes);
+      }
+      
+      const blob = new Blob([globalHeader, ...records], { type: 'application/vnd.tcpdump.pcap' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      
+      const filename = lastBssid.replace(/:/g, '-') + '_handshake.pcap';
+      a.download = filename;
+      
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      
+      logToTerminal(`Saved: ${filename}`, "success");
+      logToTerminal("> Continuing to monitor for handshakes...", "info");
+      logToTerminal("> Awaiting natural client connections...", "info");
+    }
+
     function updateUI(data) {
+      if (data.event === "EAPOL") {
+        eapolCount++;
+        capturedEapolFrames.push({
+          ch: data.ch,
+          src: data.src,
+          dst: data.dst,
+          bssid: data.bssid,
+          len: data.len,
+          data: data.data,
+          timestamp: Date.now()
+        });
+        
+        lastBssid = data.bssid;
+        
+        logToTerminal(`EAPOL-Key frame captured on CH ${data.ch}`, 'success');
+        logToTerminal(`  SRC: ${data.src}`, 'info');
+        logToTerminal(`  DST: ${data.dst}`, 'info');
+        logToTerminal(`  BSSID: ${data.bssid} | Len: ${data.len} bytes`, 'info');
+        
+        addHistoryEntry('sniffHistory', 'EAPOL', {
+          src: data.src,
+          dst: data.dst,
+          bssid: data.bssid,
+          len: data.len,
+          frameType: 'EAPOL-Key (Handshake)',
+          hexData: data.data.substring(0, 40) + '...'
+        });
+        
+        if (handshakeTimer) {
+          clearTimeout(handshakeTimer);
+        }
+        
+        handshakeTimer = setTimeout(() => {
+          downloadPcap();
+          capturedEapolFrames = [];
+          eapolCount = 0;
+          handshakeTimer = null;
+        }, 2000);
+      }
+
       document.getElementById('uptime').innerText = Math.floor(data.uptime / 1000) + 's';
       document.getElementById('wifiCh').innerText = data.wifiCh;
       
@@ -655,7 +873,6 @@
       }
       lastJamState = currentJamState;
       
-      // --- SNIFFING UI MAPPING ---
       document.getElementById('sniffTotalPackets').innerText = data.sniffTotalPackets;
       document.getElementById('lastFrameType').innerText = data.lastFrameType || 'UNKNOWN';
       document.getElementById('lastSniffSrc').innerText = data.lastSniffSrc || 'UNKNOWN';
@@ -676,7 +893,6 @@
         lastLoggedSniffData = data.lastSniffData;
       }
 
-      // --- GRAPH DATA UPDATING ---
       if (data.chActivity) {
         for(let i = 0; i < 13; i++) {
           channelLevels[i] += data.chActivity[i] * 10; 
@@ -689,7 +905,6 @@
       }
     }
 
-    // --- GENERALIZED CLICK LISTENER FOR OUI & IGNORE ---
     document.addEventListener('click', async (e) => {
       if (e.target.classList.contains('oui-btn')) {
         let mac = e.target.getAttribute('data-mac').trim().replace(/[^0-9A-Fa-f:]/g, '');

@@ -48,7 +48,6 @@ int sniffTotalPackets = 0;
 String lastSniffData = "Waiting...";
 int lastSniffLen = 0;
 
-// --- NEW SNIFFING PARSE VARIABLES ---
 String lastFrameType = "Unknown";
 String lastSniffSrcMac = "Unknown";
 String lastSniffDstMac = "Unknown";
@@ -186,7 +185,8 @@ bool parseMacString(String macStr, uint8_t* mac) {
 }
 
 void wifi_promiscuous_callback(void* buf, wifi_promiscuous_pkt_type_t type) {
-  if (type != WIFI_PKT_MGMT && type != WIFI_PKT_MISC) return;
+  // Allow both Management (Deauth) and Data (EAPOL) frames
+  if (type != WIFI_PKT_MGMT && type != WIFI_PKT_DATA) return;
   
   if (type == WIFI_PKT_MGMT) {
     mgmtCount++;
@@ -196,19 +196,67 @@ void wifi_promiscuous_callback(void* buf, wifi_promiscuous_pkt_type_t type) {
     channelActivity[currentWifiChannel]++;
   }
   
-  const wifi_promiscuous_pkt_t* pkt = (wifi_promiscuous_pkt_t*)buf;
-  const wifi_ieee80211_packet_t* ipkt = (wifi_ieee80211_packet_t*)pkt->payload;
+  const wifi_promiscuous_pkt_t* pkt = (const wifi_promiscuous_pkt_t*)buf;
+  const wifi_ieee80211_packet_t* ipkt = (const wifi_ieee80211_packet_t*)pkt->payload;
   const wifi_ieee80211_mac_hdr_t* hdr = &ipkt->hdr;
   
+  // --- DEAUTH DETECTION ---
   if ((hdr->frame_ctrl & 0x00FC) == 0x00C0 || (hdr->frame_ctrl & 0x00FC) == 0x00A0) {
     if (isMacIgnored(hdr->addr1) || isMacIgnored(hdr->addr2)) {
       return; 
     }
-
     deauthCount++;
     lastDeauthSrc = macToString(hdr->addr2);
     lastDeauthDst = macToString(hdr->addr1);
     lastEventTime = millis();
+  }
+
+  // --- PASSIVE EAPOL (4-WAY HANDSHAKE) DETECTION ---
+  if (type == WIFI_PKT_DATA) {
+    uint16_t fc = hdr->frame_ctrl;
+    // Check if it's a Data frame (Type 2)
+    if ((fc & 0x000C) == 0x0008) {
+      bool is_qos = (fc & 0x0080) != 0;
+      bool is_4addr = (fc & 0x0300) == 0x0300;
+      
+      int mac_len = 24;
+      if (is_qos) mac_len += 2;
+      if (is_4addr) mac_len += 6;
+      
+      // Ensure packet is long enough for MAC header + LLC/SNAP (8 bytes)
+      if (pkt->rx_ctrl.sig_len >= mac_len + 8) {
+        // FIXED: Added 'const' to match the const nature of pkt->payload
+        const uint8_t* llc = &pkt->payload[mac_len]; 
+        
+        // Check for LLC/SNAP header + EAPOL EtherType (0x888E)
+        if (llc[0] == 0xAA && llc[1] == 0xAA && llc[2] == 0x03 && 
+            llc[3] == 0x00 && llc[4] == 0x00 && llc[5] == 0x00 &&
+            llc[6] == 0x88 && llc[7] == 0x8E) {
+          
+          String src = macToString(hdr->addr2);
+          String dst = macToString(hdr->addr1);
+          String bssid = macToString(hdr->addr3);
+          
+          // Convert raw frame to hex string for serial output (cap at 128 bytes)
+          String hexStr = "";
+          int limit = pkt->rx_ctrl.sig_len;
+          if (limit > 128) limit = 128; 
+          for (int i = 0; i < limit; i++) {
+            if (pkt->payload[i] < 0x10) hexStr += "0";
+            hexStr += String(pkt->payload[i], HEX);
+          }
+          
+          // Send special JSON event to Web UI
+          Serial.print("{\"event\":\"EAPOL\",\"ch\":");
+          Serial.print(currentWifiChannel);
+          Serial.print(",\"src\":\""); Serial.print(src); Serial.print("\"");
+          Serial.print(",\"dst\":\""); Serial.print(dst); Serial.print("\"");
+          Serial.print(",\"bssid\":\""); Serial.print(bssid); Serial.print("\"");
+          Serial.print(",\"len\":"); Serial.print(limit);
+          Serial.print(",\"data\":\""); Serial.print(hexStr); Serial.print("\"}\n");
+        }
+      }
+    }
   }
 }
 
@@ -324,7 +372,9 @@ void setup() {
 
   WiFi.mode(WIFI_STA);
   WiFi.disconnect();
-  wifi_promiscuous_filter_t filt = { .filter_mask = WIFI_PROMIS_FILTER_MASK_MGMT };
+  
+  // UPDATED: Allow both Management and Data frames for passive handshake capture
+  wifi_promiscuous_filter_t filt = { .filter_mask = WIFI_PROMIS_FILTER_MASK_MGMT | WIFI_PROMIS_FILTER_MASK_DATA };
   esp_wifi_set_promiscuous_filter(&filt);
   esp_wifi_set_promiscuous(true);
   esp_wifi_set_promiscuous_rx_cb(&wifi_promiscuous_callback);
@@ -366,7 +416,6 @@ void loop() {
     Serial.print(",\"isJammed\":"); Serial.print(l_isJammed ? "true" : "false");
     Serial.print(",\"isPacketFlood\":"); Serial.print(l_isPacketFlood ? "true" : "false");
     
-    // --- UPDATED SNIFFING JSON OUTPUT ---
     Serial.print(",\"sniffTotalPackets\":"); Serial.print(l_sniffTotalPackets);
     Serial.print(",\"lastSniffLen\":"); Serial.print(l_lastSniffLen);
     Serial.print(",\"lastFrameType\":\""); Serial.print(lastFrameType); Serial.print("\"");
@@ -482,7 +531,6 @@ void loop() {
       packetsInLastSecond = 0; 
     }
 
-    // --- ENHANCED SNIFFING LOGIC ---
     if (radioSniff.available()) {
       uint8_t len = radioSniff.getDynamicPayloadSize();
       if (len > 32) len = 32;
@@ -497,14 +545,14 @@ void loop() {
         uint8_t frameType = (payload[0] & 0x0C) >> 2;
         uint8_t frameSubtype = (payload[0] & 0xF0) >> 4;
         
-        if (frameType == 0) { // Management
+        if (frameType == 0) {
           if (frameSubtype == 0x04) lastFrameType = "Probe Req";
           else if (frameSubtype == 0x08) lastFrameType = "Beacon";
           else if (frameSubtype == 0x0C) lastFrameType = "Deauth";
           else lastFrameType = "Mgmt";
-        } else if (frameType == 1) { // Control
+        } else if (frameType == 1) {
           lastFrameType = "Control";
-        } else if (frameType == 2) { // Data
+        } else if (frameType == 2) {
           lastFrameType = "Data";
         } else {
           lastFrameType = "Unknown";
@@ -536,7 +584,8 @@ void loop() {
       lastSniffData = hexStr;
     }
 
-    if (now - lastChannelHop > 200) {
+    // FIXED: Reduced from 1500ms to 300ms for faster spectrum updates while still allowing handshake capture
+    if (now - lastChannelHop > 300) {
       lastChannelHop = now;
       currentWifiChannel = (currentWifiChannel % 13) + 1;
       esp_wifi_set_channel(currentWifiChannel, WIFI_SECOND_CHAN_NONE);
