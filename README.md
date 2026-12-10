@@ -29,6 +29,10 @@ This project includes source code for a passive cybersecurity monitoring tool wi
 
   <i>Detect and obtain information of nearby WiFi devices operating on the 2.4 GHz band.</i>
 
+- <b>Passive EAPOL Sniffing & 4-Way Handshake Capture
+
+  <i>Detect naturally occuring 4-Way Handshakes and automatically save pcap files for later analysis.</i>
+
 
 ## Hardware
 
