@@ -349,10 +349,8 @@
 
     let noSignalColor = '#002200'; 
     
-    let capturedEapolFrames = [];
-    let eapolCount = 0;
-    let handshakeTimer = null;
-    let lastBssid = '';
+    // Track handshake progress per BSSID
+    let handshakeBuffers = {};
     let handshakeSaveCount = 0;
 
     connectBtn.addEventListener('click', async () => {
@@ -655,7 +653,6 @@
         const frameType = dataObj.frameType || 'EAPOL-Key';
         const hexData = dataObj.hexData || '';
 
-        // Build OUI buttons exactly like the SNIFFER branch
         let srcBtn = (src !== 'Mac undetected' && src !== 'UNKNOWN') ? `<button class="ignore-btn oui-btn" data-mac="${src}">OUI SRC</button>` : '';
         let dstBtn = (dst !== 'Mac undetected' && dst !== 'UNKNOWN') ? `<button class="ignore-btn oui-btn" data-mac="${dst}">OUI DST</button>` : '';
         let bssidBtn = (bssid !== 'Mac undetected' && bssid !== 'UNKNOWN') ? `<button class="ignore-btn oui-btn" data-mac="${bssid}">OUI BSSID</button>` : '';
@@ -688,8 +685,8 @@
       return bytes;
     }
 
-    function downloadPcap() {
-      if (capturedEapolFrames.length === 0) {
+    function downloadPcap(frames, bssid) {
+      if (frames.length === 0) {
         logToTerminal("Error: No EAPOL frames in buffer.", "warn");
         return;
       }
@@ -704,7 +701,7 @@
       ]);
       
       const records = [];
-      for (const frame of capturedEapolFrames) {
+      for (const frame of frames) {
         const rawBytes = hexToBytes(frame.data);
         const recordHeader = new Uint8Array(16);
         const ts_sec = Math.floor(frame.timestamp / 1000);
@@ -728,7 +725,7 @@
       const a = document.createElement('a');
       a.href = url;
       
-      const filename = lastBssid.replace(/:/g, '-') + '_handshake.pcap';
+      const filename = bssid.replace(/:/g, '-') + '_handshake.pcap';
       a.download = filename;
       
       document.body.appendChild(a);
@@ -743,8 +740,18 @@
 
     function updateUI(data) {
       if (data.event === "EAPOL") {
-        eapolCount++;
-        capturedEapolFrames.push({
+        const bssid = data.bssid;
+        if (!handshakeBuffers[bssid]) {
+          handshakeBuffers[bssid] = { messages: new Set(), frames: [], timer: null };
+        }
+        const hb = handshakeBuffers[bssid];
+        
+        // Only count valid 4-way handshake messages (1, 2, 3, or 4)
+        if (data.msg >= 1 && data.msg <= 4) {
+          hb.messages.add(data.msg);
+        }
+        
+        hb.frames.push({
           ch: data.ch,
           src: data.src,
           dst: data.dst,
@@ -753,10 +760,11 @@
           data: data.data,
           timestamp: Date.now()
         });
-        
-        lastBssid = data.bssid;
-        
-        logToTerminal(`EAPOL-Key frame captured on CH ${data.ch}`, 'success');
+
+        // Clear existing timeout for this BSSID
+        if (hb.timer) clearTimeout(hb.timer);
+
+        logToTerminal(`EAPOL-Key Message ${data.msg} captured on CH ${data.ch}`, 'info');
         logToTerminal(`  SRC: ${data.src}`, 'info');
         logToTerminal(`  DST: ${data.dst}`, 'info');
         logToTerminal(`  BSSID: ${data.bssid} | Len: ${data.len} bytes`, 'info');
@@ -766,20 +774,24 @@
           dst: data.dst,
           bssid: data.bssid,
           len: data.len,
-          frameType: 'EAPOL-Key (Handshake)',
+          frameType: `EAPOL-Key (Message ${data.msg})`,
           hexData: data.data.substring(0, 40) + '...'
         });
-        
-        if (handshakeTimer) {
-          clearTimeout(handshakeTimer);
+
+        // Check if we have all 4 messages for a complete handshake
+        if (hb.messages.size === 4) {
+          logToTerminal(`[SUCCESS] Full 4-Way Handshake captured for ${bssid}! Saving PCAP...`, 'success');
+          downloadPcap(hb.frames, bssid);
+          delete handshakeBuffers[bssid]; // Clean up buffer
+        } else {
+          // Set a 10-second timeout to clear stale/incomplete handshake attempts
+          hb.timer = setTimeout(() => {
+            if (handshakeBuffers[bssid]) {
+              logToTerminal(`[INFO] Handshake attempt for ${bssid} timed out (incomplete).`, 'warn');
+              delete handshakeBuffers[bssid];
+            }
+          }, 10000);
         }
-        
-        handshakeTimer = setTimeout(() => {
-          downloadPcap();
-          capturedEapolFrames = [];
-          eapolCount = 0;
-          handshakeTimer = null;
-        }, 2000);
       }
 
       document.getElementById('uptime').innerText = Math.floor(data.uptime / 1000) + 's';

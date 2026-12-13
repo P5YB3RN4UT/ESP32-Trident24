@@ -185,7 +185,6 @@ bool parseMacString(String macStr, uint8_t* mac) {
 }
 
 void wifi_promiscuous_callback(void* buf, wifi_promiscuous_pkt_type_t type) {
-  // Allow both Management (Deauth) and Data (EAPOL) frames
   if (type != WIFI_PKT_MGMT && type != WIFI_PKT_DATA) return;
   
   if (type == WIFI_PKT_MGMT) {
@@ -214,7 +213,6 @@ void wifi_promiscuous_callback(void* buf, wifi_promiscuous_pkt_type_t type) {
   // --- PASSIVE EAPOL (4-WAY HANDSHAKE) DETECTION ---
   if (type == WIFI_PKT_DATA) {
     uint16_t fc = hdr->frame_ctrl;
-    // Check if it's a Data frame (Type 2)
     if ((fc & 0x000C) == 0x0008) {
       bool is_qos = (fc & 0x0080) != 0;
       bool is_4addr = (fc & 0x0300) == 0x0300;
@@ -223,37 +221,51 @@ void wifi_promiscuous_callback(void* buf, wifi_promiscuous_pkt_type_t type) {
       if (is_qos) mac_len += 2;
       if (is_4addr) mac_len += 6;
       
-      // Ensure packet is long enough for MAC header + LLC/SNAP (8 bytes)
       if (pkt->rx_ctrl.sig_len >= mac_len + 8) {
-        // FIXED: Added 'const' to match the const nature of pkt->payload
         const uint8_t* llc = &pkt->payload[mac_len]; 
         
-        // Check for LLC/SNAP header + EAPOL EtherType (0x888E)
         if (llc[0] == 0xAA && llc[1] == 0xAA && llc[2] == 0x03 && 
             llc[3] == 0x00 && llc[4] == 0x00 && llc[5] == 0x00 &&
             llc[6] == 0x88 && llc[7] == 0x8E) {
           
-          String src = macToString(hdr->addr2);
-          String dst = macToString(hdr->addr1);
-          String bssid = macToString(hdr->addr3);
-          
-          // Convert raw frame to hex string for serial output (cap at 128 bytes)
-          String hexStr = "";
-          int limit = pkt->rx_ctrl.sig_len;
-          if (limit > 128) limit = 128; 
-          for (int i = 0; i < limit; i++) {
-            if (pkt->payload[i] < 0x10) hexStr += "0";
-            hexStr += String(pkt->payload[i], HEX);
+          // Ensure it's an EAPOL-Key frame (Type 3) and has enough length for Key Info
+          if (llc[9] == 0x03 && pkt->rx_ctrl.sig_len >= mac_len + 8 + 4 + 1 + 2) {
+            
+            // Parse EAPOL-Key Message Number using correct IEEE 802.11 bitmasks
+            // Note: 802.11 fields are Big-Endian, so we shift the first byte left by 8
+            uint16_t key_info = (llc[8 + 5] << 8) | llc[8 + 6];
+            bool install = (key_info & 0x0040) != 0; // Bit 6
+            bool key_ack = (key_info & 0x0080) != 0; // Bit 7
+            bool key_mic = (key_info & 0x0100) != 0; // Bit 8
+            bool secure = (key_info & 0x0200) != 0;  // Bit 9
+            
+            int msg_num = 0;
+            if (key_ack && !key_mic && !secure) msg_num = 1;
+            else if (!key_ack && key_mic && !secure) msg_num = 2;
+            else if (key_ack && key_mic && secure && install) msg_num = 3;
+            else if (!key_ack && key_mic && secure && !install) msg_num = 4;
+
+            String src = macToString(hdr->addr2);
+            String dst = macToString(hdr->addr1);
+            String bssid = macToString(hdr->addr3);
+            
+            String hexStr = "";
+            int limit = pkt->rx_ctrl.sig_len;
+            if (limit > 128) limit = 128; 
+            for (int i = 0; i < limit; i++) {
+              if (pkt->payload[i] < 0x10) hexStr += "0";
+              hexStr += String(pkt->payload[i], HEX);
+            }
+            
+            Serial.print("{\"event\":\"EAPOL\",\"ch\":");
+            Serial.print(currentWifiChannel);
+            Serial.print(",\"src\":\""); Serial.print(src); Serial.print("\"");
+            Serial.print(",\"dst\":\""); Serial.print(dst); Serial.print("\"");
+            Serial.print(",\"bssid\":\""); Serial.print(bssid); Serial.print("\"");
+            Serial.print(",\"len\":"); Serial.print(limit);
+            Serial.print(",\"msg\":"); Serial.print(msg_num);
+            Serial.print(",\"data\":\""); Serial.print(hexStr); Serial.print("\"}\n");
           }
-          
-          // Send special JSON event to Web UI
-          Serial.print("{\"event\":\"EAPOL\",\"ch\":");
-          Serial.print(currentWifiChannel);
-          Serial.print(",\"src\":\""); Serial.print(src); Serial.print("\"");
-          Serial.print(",\"dst\":\""); Serial.print(dst); Serial.print("\"");
-          Serial.print(",\"bssid\":\""); Serial.print(bssid); Serial.print("\"");
-          Serial.print(",\"len\":"); Serial.print(limit);
-          Serial.print(",\"data\":\""); Serial.print(hexStr); Serial.print("\"}\n");
         }
       }
     }
@@ -373,7 +385,6 @@ void setup() {
   WiFi.mode(WIFI_STA);
   WiFi.disconnect();
   
-  // UPDATED: Allow both Management and Data frames for passive handshake capture
   wifi_promiscuous_filter_t filt = { .filter_mask = WIFI_PROMIS_FILTER_MASK_MGMT | WIFI_PROMIS_FILTER_MASK_DATA };
   esp_wifi_set_promiscuous_filter(&filt);
   esp_wifi_set_promiscuous(true);
@@ -584,7 +595,6 @@ void loop() {
       lastSniffData = hexStr;
     }
 
-    // FIXED: Reduced from 1500ms to 300ms for faster spectrum updates while still allowing handshake capture
     if (now - lastChannelHop > 300) {
       lastChannelHop = now;
       currentWifiChannel = (currentWifiChannel % 13) + 1;
