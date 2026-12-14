@@ -6,7 +6,7 @@
 #include <Wire.h>
 #include <Adafruit_GFX.h>
 #include <Adafruit_SSD1306.h>
-#include <map> // Added for BSSID to SSID mapping
+#include <map>
 
 // ==========================================
 // HARDWARE PIN DEFINITIONS
@@ -93,7 +93,24 @@ int captureChannelIndex = 0;
 
 // --- SSID Mapping ---
 std::map<String, String> bssidToSsid;
-// -------------------------
+
+// ==========================================
+// HELPER FUNCTIONS
+// ==========================================
+String escapeJson(const String& input) {
+  String output = "";
+  output.reserve(input.length() + 10);
+  for (unsigned int i = 0; i < input.length(); i++) {
+    char c = input.charAt(i);
+    if (c == '"') output += "\\\"";
+    else if (c == '\\') output += "\\\\";
+    else if (c == '\n') output += "\\n";
+    else if (c == '\r') output += "\\r";
+    else if (c == '\t') output += "\\t";
+    else output += c;
+  }
+  return output;
+}
 
 // ==========================================
 // TRIDENT LOGO DRAWING FUNCTION
@@ -196,7 +213,6 @@ bool parseMacString(String macStr, uint8_t* mac) {
 void wifi_promiscuous_callback(void* buf, wifi_promiscuous_pkt_type_t type) {
   if (type != WIFI_PKT_MGMT && type != WIFI_PKT_DATA) return;
   
-  // DECLARE THESE ONCE AT THE TOP FOR THE ENTIRE FUNCTION
   const wifi_promiscuous_pkt_t* pkt = (const wifi_promiscuous_pkt_t*)buf;
   const wifi_ieee80211_packet_t* ipkt = (const wifi_ieee80211_packet_t*)pkt->payload;
   const wifi_ieee80211_mac_hdr_t* hdr = &ipkt->hdr;
@@ -205,15 +221,14 @@ void wifi_promiscuous_callback(void* buf, wifi_promiscuous_pkt_type_t type) {
     mgmtCount++;
     
     uint16_t fc = hdr->frame_ctrl;
-    // Check for Beacon (0x0080) or Probe Response (0x0050)
     if ((fc & 0x00F0) == 0x0080 || (fc & 0x00F0) == 0x0050) {
       if (pkt->rx_ctrl.sig_len > 36) {
         String bssidStr = macToString(hdr->addr3);
         
         if (bssidToSsid.find(bssidStr) == bssidToSsid.end()) {
-          if (bssidToSsid.size() > 100) bssidToSsid.clear(); // Prevent memory leak
+          if (bssidToSsid.size() > 100) bssidToSsid.clear();
           
-          int ie_offset = 24 + 12; // MAC header + Timestamp + Interval + Capability
+          int ie_offset = 24 + 12;
           
           if (pkt->rx_ctrl.sig_len > ie_offset) {
             const uint8_t* ies = &pkt->payload[ie_offset];
@@ -225,7 +240,7 @@ void wifi_promiscuous_callback(void* buf, wifi_promiscuous_pkt_type_t type) {
               uint8_t len = ies[i+1];
               if (i + 2 + len > ies_len) break;
               
-              if (tag == 0x00) { // SSID tag
+              if (tag == 0x00) {
                 char ssid[33];
                 int copy_len = (len > 32) ? 32 : len;
                 memcpy(ssid, &ies[i+2], copy_len);
@@ -245,7 +260,6 @@ void wifi_promiscuous_callback(void* buf, wifi_promiscuous_pkt_type_t type) {
     channelActivity[currentWifiChannel]++;
   }
   
-  // --- DEAUTH DETECTION ---
   if ((hdr->frame_ctrl & 0x00FC) == 0x00C0 || (hdr->frame_ctrl & 0x00FC) == 0x00A0) {
     if (isMacIgnored(hdr->addr1) || isMacIgnored(hdr->addr2)) {
       return; 
@@ -259,7 +273,7 @@ void wifi_promiscuous_callback(void* buf, wifi_promiscuous_pkt_type_t type) {
   // --- PASSIVE EAPOL (4-WAY HANDSHAKE) DETECTION ---
   if (type == WIFI_PKT_DATA) {
     uint16_t fc = hdr->frame_ctrl;
-    if ((fc & 0x000C) == 0x0008) {
+    if ((fc & 0x000C) == 0x0008) { // Data frame
       bool is_qos = (fc & 0x0080) != 0;
       bool is_4addr = (fc & 0x0300) == 0x0300;
       
@@ -267,16 +281,18 @@ void wifi_promiscuous_callback(void* buf, wifi_promiscuous_pkt_type_t type) {
       if (is_qos) mac_len += 2;
       if (is_4addr) mac_len += 6;
       
-      if (pkt->rx_ctrl.sig_len >= mac_len + 8) {
+      // EAPOL frames need at least: MAC header + LLC(8) + EAPOL header(4) + Key type(1) + Key info(2) + Key length(2) + Replay counter(8) + Nonce(32) = mac_len + 57
+      if (pkt->rx_ctrl.sig_len >= mac_len + 57) {
         const uint8_t* llc = &pkt->payload[mac_len]; 
         
+        // Check for LLC/SNAP encapsulation of EAPOL (0x888E)
         if (llc[0] == 0xAA && llc[1] == 0xAA && llc[2] == 0x03 && 
             llc[3] == 0x00 && llc[4] == 0x00 && llc[5] == 0x00 &&
             llc[6] == 0x88 && llc[7] == 0x8E) {
           
-          if (llc[9] == 0x03 && pkt->rx_ctrl.sig_len >= mac_len + 8 + 4 + 1 + 2) {
-            uint16_t key_info = (llc[8 + 5] << 8) | llc[8 + 6];
-            bool install = (key_info & 0x0040) != 0; 
+          // Check if it's EAPOL-Key (Type 3)
+          if (llc[9] == 0x03) {
+            uint16_t key_info = (llc[13] << 8) | llc[14];
             bool key_ack = (key_info & 0x0080) != 0; 
             bool key_mic = (key_info & 0x0100) != 0; 
             bool secure = (key_info & 0x0200) != 0;  
@@ -284,22 +300,31 @@ void wifi_promiscuous_callback(void* buf, wifi_promiscuous_pkt_type_t type) {
             int msg_num = 0;
             if (key_ack && !key_mic && !secure) msg_num = 1;
             else if (!key_ack && key_mic && !secure) msg_num = 2;
-            else if (key_ack && key_mic && secure && install) msg_num = 3;
-            else if (!key_ack && key_mic && secure && !install) msg_num = 4;
+            else if (key_ack && key_mic && secure) msg_num = 3;
+            else if (!key_ack && key_mic && secure) msg_num = 4;
 
             String src = macToString(hdr->addr2);
             String dst = macToString(hdr->addr1);
             String bssid = macToString(hdr->addr3);
             
-            // Lookup SSID
             String ssid = "";
             if (bssidToSsid.find(bssid) != bssidToSsid.end()) {
               ssid = bssidToSsid[bssid];
             }
             
             String hexStr = "";
+            // CRITICAL: Capture the ENTIRE frame without truncation
             int limit = pkt->rx_ctrl.sig_len;
-            if (limit > 128) limit = 128; 
+            
+            // Debug output to see actual frame sizes
+            Serial.print("{\"event\":\"EAPOL_DEBUG\",\"msg\":");
+            Serial.print(msg_num);
+            Serial.print(",\"frameLen\":");
+            Serial.print(limit);
+            Serial.print(",\"macLen\":");
+            Serial.print(mac_len);
+            Serial.print("}\n");
+            
             for (int i = 0; i < limit; i++) {
               if (pkt->payload[i] < 0x10) hexStr += "0";
               hexStr += String(pkt->payload[i], HEX);
@@ -307,10 +332,10 @@ void wifi_promiscuous_callback(void* buf, wifi_promiscuous_pkt_type_t type) {
             
             Serial.print("{\"event\":\"EAPOL\",\"ch\":");
             Serial.print(currentWifiChannel);
-            Serial.print(",\"src\":\""); Serial.print(src); Serial.print("\"");
-            Serial.print(",\"dst\":\""); Serial.print(dst); Serial.print("\"");
-            Serial.print(",\"bssid\":\""); Serial.print(bssid); Serial.print("\"");
-            Serial.print(",\"ssid\":\""); Serial.print(ssid); Serial.print("\"");
+            Serial.print(",\"src\":\""); Serial.print(escapeJson(src)); Serial.print("\"");
+            Serial.print(",\"dst\":\""); Serial.print(escapeJson(dst)); Serial.print("\"");
+            Serial.print(",\"bssid\":\""); Serial.print(escapeJson(bssid)); Serial.print("\"");
+            Serial.print(",\"ssid\":\""); Serial.print(escapeJson(ssid)); Serial.print("\"");
             Serial.print(",\"len\":"); Serial.print(limit);
             Serial.print(",\"msg\":"); Serial.print(msg_num);
             Serial.print(",\"data\":\""); Serial.print(hexStr); Serial.print("\"}\n");
@@ -466,8 +491,8 @@ void loop() {
     Serial.print(",\"deauthCount\":"); Serial.print(l_deauthCount);
     Serial.print(",\"isDeauthDetected\":"); Serial.print((l_deauthCount > 0) ? "true" : "false"); 
     Serial.print(",\"mgmtCount\":"); Serial.print(l_mgmtCount);
-    Serial.print(",\"lastDeauthSrc\":\""); Serial.print(l_lastDeauthSrc); Serial.print("\"");
-    Serial.print(",\"lastDeauthDst\":\""); Serial.print(l_lastDeauthDst); Serial.print("\"");
+    Serial.print(",\"lastDeauthSrc\":\""); Serial.print(escapeJson(l_lastDeauthSrc)); Serial.print("\"");
+    Serial.print(",\"lastDeauthDst\":\""); Serial.print(escapeJson(l_lastDeauthDst)); Serial.print("\"");
     Serial.print(",\"noisyChannels\":"); Serial.print(l_noisyChannels);
     
     int l_jamIntensity = l_isJammed ? 100 : min(100, (l_noisyChannels * 10));
@@ -478,11 +503,11 @@ void loop() {
     
     Serial.print(",\"sniffTotalPackets\":"); Serial.print(l_sniffTotalPackets);
     Serial.print(",\"lastSniffLen\":"); Serial.print(l_lastSniffLen);
-    Serial.print(",\"lastFrameType\":\""); Serial.print(lastFrameType); Serial.print("\"");
-    Serial.print(",\"lastSniffSrc\":\""); Serial.print(lastSniffSrcMac); Serial.print("\"");
-    Serial.print(",\"lastSniffDst\":\""); Serial.print(lastSniffDstMac); Serial.print("\"");
-    Serial.print(",\"lastSniffBssid\":\""); Serial.print(lastSniffBssid); Serial.print("\"");
-    Serial.print(",\"lastSniffData\":\""); Serial.print(l_lastSniffData); Serial.print("\"");
+    Serial.print(",\"lastFrameType\":\""); Serial.print(escapeJson(lastFrameType)); Serial.print("\"");
+    Serial.print(",\"lastSniffSrc\":\""); Serial.print(escapeJson(lastSniffSrcMac)); Serial.print("\"");
+    Serial.print(",\"lastSniffDst\":\""); Serial.print(escapeJson(lastSniffDstMac)); Serial.print("\"");
+    Serial.print(",\"lastSniffBssid\":\""); Serial.print(escapeJson(lastSniffBssid)); Serial.print("\"");
+    Serial.print(",\"lastSniffData\":\""); Serial.print(escapeJson(l_lastSniffData)); Serial.print("\"");
     
     Serial.print(",\"chActivity\":[");
     for(int i = 1; i <= 13; i++) {

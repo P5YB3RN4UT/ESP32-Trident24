@@ -45,13 +45,11 @@
       letter-spacing: 2px;
       flex-shrink: 0;
     }
-    
     .overview { grid-column: 1 / -1; grid-row: 1; height: 300px; }
     .deauth { grid-column: 1 / 2; grid-row: 2; }
     .jamming { grid-column: 2 / 3; grid-row: 2; }
     .sniffing { grid-column: 1 / 2; grid-row: 3; }
     .sniff-history { grid-column: 2 / 3; grid-row: 3; }
-    
     .overview-content {
       display: flex;
       flex-direction: row;
@@ -111,7 +109,6 @@
     .terminal-line.info { color: var(--term-dim); }
     .terminal-line.warn { color: var(--term-yellow); text-shadow: 0 0 4px var(--term-yellow); }
     .terminal-line.capture { color: var(--term-yellow); text-shadow: 0 0 4px var(--term-yellow); }
-    
     .cyber-btn {
       background: transparent;
       color: var(--term-green);
@@ -131,7 +128,6 @@
       color: var(--bg-color); 
       box-shadow: 0 0 15px rgba(0, 255, 65, 0.6);
     }
-
     .overview-right {
       flex: 1.3;
       min-width: 160px;
@@ -149,12 +145,10 @@
       min-width: 0;
       min-height: 0;
     }
-    
     .data-row { display: flex; justify-content: space-between; margin-bottom: 6px; }
     .label { color: var(--term-dim); }
     .value { color: var(--term-green); text-shadow: 0 0 4px var(--term-green); }
     .warning { color: #ff0040; text-shadow: 0 0 5px #ff0040; font-weight: bold; }
-    
     .history-container {
       margin-top: 10px;
       border-top: 1px dashed var(--term-dim);
@@ -172,7 +166,6 @@
     .history-container::-webkit-scrollbar { width: 8px; }
     .history-container::-webkit-scrollbar-track { background: var(--bg-color); }
     .history-container::-webkit-scrollbar-thumb { background: var(--term-dim); border-radius: 4px; }
-    
     #connectBtn {
       background: transparent;
       color: var(--term-green);
@@ -210,7 +203,6 @@
     }
     .ignore-btn:hover { color: #ff0040; border-color: #ff0040; }
     .ignored-entry { opacity: 0.4; text-decoration: line-through; }
-
     #spectrumCanvas {
       flex-grow: 1;
       width: 100%;
@@ -219,7 +211,6 @@
       margin-top: 5px;
       box-shadow: inset 0 0 10px rgba(0, 255, 65, 0.1);
     }
-    
     .wf-wrapper {
       flex-grow: 1;
       width: 100%;
@@ -238,7 +229,6 @@
       display: block;
     }
     #waterfallGridCanvas { pointer-events: none; }
-
     .analyzer-header {
       font-size: 10px;
       color: var(--term-dim);
@@ -246,7 +236,6 @@
       letter-spacing: 1px;
       margin-bottom: 4px;
     }
-
     .sniff-history .history-container {
       border-top: none;
       margin-top: 0;
@@ -257,7 +246,6 @@
 <body>
   <div class="panel overview">
     <div class="panel-header">[ SYSTEM OVERVIEW ]</div>
-    
     <div class="overview-content">
       <div class="overview-left">
         <button id="connectBtn">CONNECT TO TRIDENT24 (USB)</button>
@@ -267,7 +255,6 @@
         <div class="data-row"><span class="label">WIFI CH:</span> <span class="value" id="wifiCh">-</span></div>
         <div class="status-bar" id="serialLog">Waiting for connection...</div>
       </div>
-      
       <div class="overview-terminal">
         <div class="panel-header">[ HANDSHAKE TERMINAL ]</div>
         <div id="handshakeTerminal" class="terminal-output">
@@ -275,7 +262,6 @@
 > Monitoring 2.4GHz band for 4-way handshakes...
 > Awaiting natural client connections...</div>
       </div>
-
       <div class="overview-right">
         <div class="graph-container">
           <div class="analyzer-header">[ 2.4GHZ WATERFALL ]</div>
@@ -328,29 +314,22 @@
   </div>
 
   <script>
-    let port;
-    let reader;
-    let writer;
-    let keepReading = false;
+    let port, reader, writer, keepReading = false;
     let connectBtn = document.getElementById('connectBtn');
     let captureBtn = document.getElementById('captureHandshakeBtn');
     let connStatus = document.getElementById('connStatus');
     let serialLog = document.getElementById('serialLog');
     
-    let lastDeauthState = false;
-    let lastJamState = false;
-    let lastJamPossibleState = false;
-    let lastLoggedSniffData = '';
-    let lastDeauthCount = 0;
+    let lastDeauthState = false, lastJamState = false, lastJamPossibleState = false;
+    let lastLoggedSniffData = '', lastDeauthCount = 0;
     let deauthRateWindow = []; 
-    
     let channelLevels = new Array(13).fill(0);
     let waterfallLevels = new Array(13).fill(0);
     let newWaterfallLineReady = false;
-
     let noSignalColor = '#002200'; 
     
     let handshakeBuffers = {};
+    let savedHandshakes = {}; 
     let handshakeSaveCount = 0;
     let isCaptureActive = false;
 
@@ -359,13 +338,11 @@
         alert("Web Serial API not supported. Please use Chrome, Edge, or Opera.");
         return;
       }
-
       try {
         port = await navigator.serial.requestPort();
         await port.open({ baudRate: 115200 });
-
         const textEncoder = new TextEncoderStream();
-        const writableStreamClosed = textEncoder.readable.pipeTo(port.writable);
+        textEncoder.readable.pipeTo(port.writable);
         writer = textEncoder.writable.getWriter();
         
         connectBtn.disabled = true;
@@ -373,7 +350,6 @@
         connStatus.innerHTML = "<span class='cursor'>ONLINE</span>";
         connStatus.classList.remove('warning');
         serialLog.innerText = "Receiving telemetry stream...";
-        
         keepReading = true;
         readLoop();
       } catch (err) {
@@ -387,7 +363,6 @@
         logToTerminal("> Please connect to TRIDENT24 first.", "warn");
         return;
       }
-
       if (isCaptureActive) {
         await writer.write("HANDSHAKE_CAPTURE:OFF\n");
         logToTerminal("> Disengaging deep capture mode. Resuming normal rapid channel hopping.", "info");
@@ -398,7 +373,7 @@
         isCaptureActive = false;
       } else {
         await writer.write("HANDSHAKE_CAPTURE:ON\n");
-        logToTerminal("> Engaging DEEP CAPTURE mode. Slowing channel hop to 1, 6, 11. Throttling background tasks.", "capture");
+        logToTerminal("> Engaging DEEP CAPTURE mode. Slowing channel hop to 1, 6, 11.", "capture");
         captureBtn.innerText = "DISABLE DEEP CAPTURE MODE";
         captureBtn.style.color = "#ff0040"; 
         captureBtn.style.borderColor = "#ff0040";
@@ -408,25 +383,21 @@
 
     async function readLoop() {
       const textDecoder = new TextDecoderStream();
-      const readableStreamClosed = port.readable.pipeTo(textDecoder.writable);
+      port.readable.pipeTo(textDecoder.writable);
       const reader = textDecoder.readable.getReader();
       let buffer = "";
-
       try {
         while (keepReading) {
           const { value, done } = await reader.read();
           if (done) break;
-          
           buffer += value;
           let lines = buffer.split('\n');
           buffer = lines.pop();
-
           for (const line of lines) {
             const trimmed = line.trim();
             if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
               try {
-                const data = JSON.parse(trimmed);
-                updateUI(data);
+                updateUI(JSON.parse(trimmed));
               } catch (e) {
                 console.error("JSON parse error", e);
               }
@@ -441,46 +412,32 @@
         keepReading = false;
         connectBtn.disabled = false;
         connectBtn.innerText = "CONNECT TO TRIDENT24 (USB)";
-        
         captureBtn.innerText = "ENABLE DEEP CAPTURE MODE";
         captureBtn.style.color = "var(--term-green)";
         captureBtn.style.borderColor = "var(--term-green)";
         captureBtn.disabled = false;
         isCaptureActive = false;
-        
         connStatus.innerHTML = "DISCONNECTED <span class='cursor'>_</span>";
       }
     }
 
     function getTimestamp() {
       const now = new Date();
-      const y = now.getFullYear();
-      const m = String(now.getMonth() + 1).padStart(2, '0');
-      const d = String(now.getDate()).padStart(2, '0');
-      const h = String(now.getHours()).padStart(2, '0');
-      const min = String(now.getMinutes()).padStart(2, '0');
-      const s = String(now.getSeconds()).padStart(2, '0');
-      return `${y}-${m}-${d} ${h}:${min}:${s}`;
+      return `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')} ${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}:${String(now.getSeconds()).padStart(2,'0')}`;
     }
 
     function logToTerminal(message, type = 'info') {
       const terminal = document.getElementById('handshakeTerminal');
       const line = document.createElement('div');
       line.className = `terminal-line ${type}`;
-      const timeStr = getTimestamp().split(' ')[1];
-      line.textContent = `[${timeStr}] ${message}`;
+      line.textContent = `[${getTimestamp().split(' ')[1]}] ${message}`;
       terminal.appendChild(line);
-      
-      while (terminal.childNodes.length > 100) {
-        terminal.removeChild(terminal.firstChild);
-      }
-      
+      while (terminal.childNodes.length > 100) terminal.removeChild(terminal.firstChild);
       terminal.scrollTop = terminal.scrollHeight;
     }
 
     const canvas = document.getElementById('spectrumCanvas');
     const ctx = canvas.getContext('2d');
-    
     const wfCanvas = document.getElementById('waterfallCanvas');
     const wfCtx = wfCanvas.getContext('2d');
     const wfGridCanvas = document.getElementById('waterfallGridCanvas');
@@ -495,37 +452,29 @@
       const labelHeight = 14;
       const wfGraphHeight = Math.max(10, wfGridCanvas.height - labelHeight);
       const colWidth = wfGridCanvas.width / 13;
-      
       wfGridCtx.clearRect(0, 0, wfGridCanvas.width, wfGridCanvas.height);
-      
       wfGridCtx.strokeStyle = 'rgba(0, 255, 65, 0.1)'; 
       wfGridCtx.lineWidth = 1;
-      
       for (let i = 0; i <= 13; i++) {
-          const x = Math.round(i * colWidth) + 0.5; 
           wfGridCtx.beginPath();
-          wfGridCtx.moveTo(x, 0);
-          wfGridCtx.lineTo(x, wfGraphHeight);
+          wfGridCtx.moveTo(Math.round(i * colWidth) + 0.5, 0);
+          wfGridCtx.lineTo(Math.round(i * colWidth) + 0.5, wfGraphHeight);
           wfGridCtx.stroke();
       }
       for (let i = 1; i < 4; i++) {
-          const y = Math.round((wfGraphHeight / 4) * i) + 0.5;
           wfGridCtx.beginPath();
-          wfGridCtx.moveTo(0, y);
-          wfGridCtx.lineTo(wfGridCanvas.width, y);
+          wfGridCtx.moveTo(0, Math.round((wfGraphHeight / 4) * i) + 0.5);
+          wfGridCtx.lineTo(wfGridCanvas.width, Math.round((wfGraphHeight / 4) * i) + 0.5);
           wfGridCtx.stroke();
       }
-      
       wfGridCtx.fillStyle = '#050505';
       wfGridCtx.fillRect(0, wfGraphHeight, wfGridCanvas.width, labelHeight);
-      
       wfGridCtx.fillStyle = '#008f11';
       wfGridCtx.font = '10px "Courier New", monospace';
       wfGridCtx.textAlign = 'center';
       wfGridCtx.textBaseline = 'top';
       for (let i = 0; i < 13; i++) {
-        const channelNum = (i + 1).toString().padStart(2, '0');
-        wfGridCtx.fillText(channelNum, i * colWidth + colWidth / 2, wfGraphHeight + 2);
+        wfGridCtx.fillText((i + 1).toString().padStart(2, '0'), i * colWidth + colWidth / 2, wfGraphHeight + 2);
       }
     }
 
@@ -533,189 +482,135 @@
       const wrapper = wfCanvas.parentElement;
       const w = Math.floor(wrapper.clientWidth);
       const h = Math.floor(wrapper.clientHeight);
-      
-      wfCanvas.width = w;
-      wfCanvas.height = h;
-      wfGridCanvas.width = w;
-      wfGridCanvas.height = h;
-      
+      wfCanvas.width = w; wfCanvas.height = h;
+      wfGridCanvas.width = w; wfGridCanvas.height = h;
       wfCtx.fillStyle = '#050505';
       wfCtx.fillRect(0, 0, w, h);
-      
       drawWaterfallGrid();
     }
 
-    window.addEventListener('resize', () => {
-      resizeCanvas();
-      resizeWaterfall();
-    });
-    
-    resizeCanvas();
-    resizeWaterfall();
+    window.addEventListener('resize', () => { resizeCanvas(); resizeWaterfall(); });
+    resizeCanvas(); resizeWaterfall();
 
     function animate() {
       const labelHeight = 14;
-      
       ctx.fillStyle = '#050505';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
-
       const graphHeight = canvas.height - labelHeight;
       const barWidth = canvas.width / 13;
-
       ctx.strokeStyle = 'rgba(0, 255, 65, 0.1)';
       ctx.lineWidth = 1;
-      
       for (let i = 1; i < 4; i++) {
-        const y = Math.round((graphHeight / 4) * i) + 0.5;
         ctx.beginPath();
-        ctx.moveTo(0, y);
-        ctx.lineTo(canvas.width, y);
+        ctx.moveTo(0, Math.round((graphHeight / 4) * i) + 0.5);
+        ctx.lineTo(canvas.width, Math.round((graphHeight / 4) * i) + 0.5);
         ctx.stroke();
       }
-      
       for (let i = 0; i <= 13; i++) {
-        const x = Math.round(i * barWidth) + 0.5;
         ctx.beginPath();
-        ctx.moveTo(x, 0);
-        ctx.lineTo(x, graphHeight);
+        ctx.moveTo(Math.round(i * barWidth) + 0.5, 0);
+        ctx.lineTo(Math.round(i * barWidth) + 0.5, graphHeight);
         ctx.stroke();
       }
-
       for (let i = 0; i < 13; i++) {
         channelLevels[i] *= 0.92; 
         if (channelLevels[i] < 0.5) channelLevels[i] = 0;
-
         const val = channelLevels[i];
         const bHeight = Math.min((val / 50) * graphHeight, graphHeight); 
-        const x = i * barWidth;
-        const y = graphHeight - bHeight;
-
         let color = '#008f11';
         if (val > 15) color = '#00ff41';
         if (val > 35) color = '#ff0040';
-
         ctx.fillStyle = color;
-        ctx.fillRect(x + 2, y, barWidth - 4, bHeight);
+        ctx.fillRect(i * barWidth + 2, graphHeight - bHeight, barWidth - 4, bHeight);
       }
-
       ctx.fillStyle = '#008f11';
       ctx.font = '10px "Courier New", monospace';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'top';
       for (let i = 0; i < 13; i++) {
-        const channelNum = (i + 1).toString().padStart(2, '0');
-        ctx.fillText(channelNum, i * barWidth + barWidth / 2, graphHeight + 2);
+        ctx.fillText((i + 1).toString().padStart(2, '0'), i * barWidth + barWidth / 2, graphHeight + 2);
       }
-
       const wfGraphHeight = Math.max(10, wfCanvas.height - labelHeight);
       const colWidth = wfCanvas.width / 13;
-      
       if (newWaterfallLineReady && wfGraphHeight > 1) {
         wfCtx.drawImage(wfCanvas, 0, 1, wfCanvas.width, wfGraphHeight - 1, 0, 0, wfCanvas.width, wfGraphHeight - 1);
-        
         wfCtx.fillStyle = noSignalColor; 
         wfCtx.fillRect(0, wfGraphHeight - 1, wfCanvas.width, 1);
-        
         for (let i = 0; i < 13; i++) {
-          const val = waterfallLevels[i];
-          if (val > 15) {
-            let color = '#00ff41';
-            if (val > 35) color = '#ff0040';
-            wfCtx.fillStyle = color;
+          if (waterfallLevels[i] > 15) {
+            wfCtx.fillStyle = waterfallLevels[i] > 35 ? '#ff0040' : '#00ff41';
             wfCtx.fillRect(i * colWidth + 1, wfGraphHeight - 1, colWidth - 2, 1);
           }
         }
         newWaterfallLineReady = false;
       }
-
       requestAnimationFrame(animate);
     }
-    
     requestAnimationFrame(animate);
 
     function addHistoryEntry(containerId, type, dataObj) {
       const container = document.getElementById(containerId);
-      const timeStr = getTimestamp();
-      
       const entry = document.createElement('div');
       entry.className = 'history-entry';
-      
       let details = '';
       if (type === 'DEAUTH') {
-        const src = dataObj.src || 'UNKNOWN';
-        const dst = dataObj.dst || 'UNKNOWN';
-        details = `<div>
-                     <span class="history-time">[${timeStr}]</span> <span class="history-type warning">${type}</span> 
-                     <span style="color: var(--term-dim);">SRC:</span> ${src} <span style="color: var(--term-dim);">|</span> <span style="color: var(--term-dim);">DST:</span> ${dst}
-                     <button class="ignore-btn" data-mac="${src}">Ignore SRC</button>
-                     <button class="ignore-btn" data-mac="${dst}">Ignore DST</button>
-                     <button class="ignore-btn oui-btn" data-mac="${src}">OUI SRC</button>
-                     <button class="ignore-btn oui-btn" data-mac="${dst}">OUI DST</button>
-                   </div>`;
+        details = `<div><span class="history-time">[${getTimestamp()}]</span> <span class="history-type warning">${type}</span> <span style="color: var(--term-dim);">SRC:</span> ${dataObj.src} <span style="color: var(--term-dim);">|</span> <span style="color: var(--term-dim);">DST:</span> ${dataObj.dst} <button class="ignore-btn" data-mac="${dataObj.src}">Ignore SRC</button> <button class="ignore-btn" data-mac="${dataObj.dst}">Ignore DST</button></div>`;
       } else if (type === 'JAMMING') {
-        const statusDisplay = dataObj.status ? `Status: <span style="color:${dataObj.status === 'JAM DETECTED' ? '#ff0040' : 'var(--term-yellow)'}">${dataObj.status}</span> | ` : '';
-        details = `<span class="history-time">[${timeStr}]</span> <span class="history-type warning">${type}</span> <span style="color: var(--term-dim); font-size: 10px;">| ${statusDisplay}Noisy Ch: ${dataObj.noisyCh}/100 | Intensity: ${dataObj.intensity}% | Flood: ${dataObj.flood ? 'YES' : 'NO'}</span>`;
-      } else if (type === 'SNIFFER') {
-        const src = dataObj.src || 'UNKNOWN';
-        const dst = dataObj.dst || 'UNKNOWN';
-        const bssid = dataObj.bssid || 'UNKNOWN';
-        const len = dataObj.len || 0;
-        const frameType = dataObj.frameType || 'Unknown';
-        const hexData = dataObj.hexData || '';
-
-        let srcBtn = (src !== 'Mac undetected' && src !== 'UNKNOWN') ? `<button class="ignore-btn oui-btn" data-mac="${src}">OUI SRC</button>` : '';
-        let dstBtn = (dst !== 'Mac undetected' && dst !== 'UNKNOWN') ? `<button class="ignore-btn oui-btn" data-mac="${dst}">OUI DST</button>` : '';
-        let bssidBtn = (bssid !== 'Mac undetected' && bssid !== 'UNKNOWN') ? `<button class="ignore-btn oui-btn" data-mac="${bssid}">OUI BSSID</button>` : '';
-        
-        let actionButtons = '';
-        if (bssidBtn) actionButtons += bssidBtn + ' ';
-        if (srcBtn) actionButtons += srcBtn + ' ';
-        if (dstBtn) actionButtons += dstBtn;
-        actionButtons = actionButtons.trim();
-
-        details = `<div>
-                     <span class="history-time">[${timeStr}]</span> <span class="history-type warning">${type}</span> <span style="color: var(--term-dim); font-size: 10px;">| Type: ${frameType} | Len: ${len} bytes | Data: ${hexData}</span><br>
-                     <span style="color: var(--term-dim);">BSSID:</span> ${bssid} | <span style="color: var(--term-dim);">SRC:</span> ${src} <span style="color: var(--term-dim);">|</span> <span style="color: var(--term-dim);">DST:</span> ${dst} ${actionButtons}
-                   </div>`;
-      } else if (type === 'EAPOL') {
-        const src = dataObj.src || 'UNKNOWN';
-        const dst = dataObj.dst || 'UNKNOWN';
-        const bssid = dataObj.bssid || 'UNKNOWN';
-        const ssid = dataObj.ssid || 'UNKNOWN';
-        const len = dataObj.len || 0;
-        const frameType = dataObj.frameType || 'EAPOL-Key';
-        const hexData = dataObj.hexData || '';
-
-        let srcBtn = (src !== 'Mac undetected' && src !== 'UNKNOWN') ? `<button class="ignore-btn oui-btn" data-mac="${src}">OUI SRC</button>` : '';
-        let dstBtn = (dst !== 'Mac undetected' && dst !== 'UNKNOWN') ? `<button class="ignore-btn oui-btn" data-mac="${dst}">OUI DST</button>` : '';
-        let bssidBtn = (bssid !== 'Mac undetected' && bssid !== 'UNKNOWN') ? `<button class="ignore-btn oui-btn" data-mac="${bssid}">OUI BSSID</button>` : '';
-
-        let actionButtons = '';
-        if (bssidBtn) actionButtons += bssidBtn + ' ';
-        if (srcBtn) actionButtons += srcBtn + ' ';
-        if (dstBtn) actionButtons += dstBtn;
-        actionButtons = actionButtons.trim();
-
-        details = `<div>
-                     <span class="history-time">[${timeStr}]</span> <span class="history-type" style="color: #00ffff;">${type}</span> <span style="color: var(--term-dim); font-size: 10px;">| Type: ${frameType} | Len: ${len} bytes | Data: ${hexData}</span><br>
-                     <span style="color: var(--term-dim);">SSID:</span> ${ssid} | <span style="color: var(--term-dim);">BSSID:</span> ${bssid} | <span style="color: var(--term-dim);">SRC:</span> ${src} <span style="color: var(--term-dim);">|</span> <span style="color: var(--term-dim);">DST:</span> ${dst} ${actionButtons}
-                   </div>`;
+        details = `<span class="history-time">[${getTimestamp()}]</span> <span class="history-type warning">${type}</span> <span style="color: var(--term-dim); font-size: 10px;">| Status: ${dataObj.status} | Noisy Ch: ${dataObj.noisyCh}/100 | Intensity: ${dataObj.intensity}%</span>`;
+      } else if (type === 'SNIFFER' || type === 'EAPOL') {
+        details = `<div><span class="history-time">[${getTimestamp()}]</span> <span class="history-type" style="color: ${type==='EAPOL'?'#00ffff':'var(--term-yellow)'};">${type}</span> <span style="color: var(--term-dim); font-size: 10px;">| Type: ${dataObj.frameType} | Len: ${dataObj.len} bytes | Data: ${dataObj.hexData}</span><br><span style="color: var(--term-dim);">SSID:</span> ${dataObj.ssid || 'N/A'} | <span style="color: var(--term-dim);">BSSID:</span> ${dataObj.bssid} | <span style="color: var(--term-dim);">SRC:</span> ${dataObj.src} <span style="color: var(--term-dim);">|</span> <span style="color: var(--term-dim);">DST:</span> ${dataObj.dst}</div>`;
       }
-      
       entry.innerHTML = details;
       container.insertBefore(entry, container.firstChild);
-      
-      while (container.children.length > 1000) {
-        container.removeChild(container.lastChild);
-      }
+      while (container.children.length > 1000) container.removeChild(container.lastChild);
     }
 
     function hexToBytes(hex) {
+      if (hex.length % 2 !== 0) hex = '0' + hex;
       const bytes = new Uint8Array(hex.length / 2);
       for (let i = 0; i < hex.length; i += 2) {
         bytes[i / 2] = parseInt(hex.substr(i, 2), 16);
       }
       return bytes;
+    }
+
+    // CRITICAL FIX: Generate a cryptographically valid Beacon frame
+    // Uses the EXACT RSN IE structure from your tshark output for 100% compatibility
+    function createMinimalBeacon(bssidMac, ssid) {
+      const macBytes = new Uint8Array(6);
+      const parts = bssidMac.split(':');
+      for(let i=0; i<6; i++) macBytes[i] = parseInt(parts[i], 16);
+
+      const ssidBytes = new TextEncoder().encode(ssid || "");
+      
+      // Exact RSN IE copied from captured M2/M3 frames (CCMP/AES)
+      const rsnIe = new Uint8Array([
+        0x30, 0x14, // Tag 48 (RSN), Length 20
+        0x01, 0x00, // Version 1
+        0x00, 0x0f, 0xac, 0x04, // Group Cipher: CCMP (AES)
+        0x01, 0x00, // Pairwise Cipher Count: 1
+        0x00, 0x0f, 0xac, 0x04, // Pairwise Cipher: CCMP (AES)
+        0x01, 0x00, // AKM Suite Count: 1
+        0x00, 0x0f, 0xac, 0x02, // AKM Suite: PSK
+        0x00, 0x00  // RSN Capabilities
+      ]);
+
+      const beacon = new Uint8Array([
+        0x80, 0x00, // Frame Control (Beacon)
+        0x00, 0x00, // Duration
+        0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, // Dest (Broadcast)
+        macBytes[0], macBytes[1], macBytes[2], macBytes[3], macBytes[4], macBytes[5], // Src (BSSID)
+        macBytes[0], macBytes[1], macBytes[2], macBytes[3], macBytes[4], macBytes[5], // BSSID
+        0x00, 0x00, // Sequence Control
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, // Timestamp
+        0x64, 0x00, // Beacon Interval (100 TU)
+        0x11, 0x04, // Capability Info (ESS + Privacy)
+        0x00, ssidBytes.length, // SSID Tag, Length
+        ...ssidBytes,
+        0x01, 0x08, 0x82, 0x84, 0x8b, 0x96, 0x0c, 0x12, 0x18, 0x24, // Supported Rates
+        ...rsnIe
+      ]);
+      return beacon;
     }
 
     function downloadPcap(frames, bssid, ssid) {
@@ -725,7 +620,7 @@
       }
       
       handshakeSaveCount++;
-      logToTerminal(`[${handshakeSaveCount}] Assembling PCAP file...`, "info");
+      logToTerminal(`[${handshakeSaveCount}] Assembling clean PCAP file with synthetic Beacon...`, "info");
       
       const globalHeader = new Uint8Array([
         0xD4, 0xC3, 0xB2, 0xA1, 0x02, 0x00, 0x04, 0x00,
@@ -734,6 +629,27 @@
       ]);
       
       const records = [];
+      
+      // 1. Inject synthetic Beacon frame at the beginning
+      const firstFrameTime = frames[0].timestamp;
+      const beaconBytes = createMinimalBeacon(bssid, ssid);
+      const beaconHeader = new Uint8Array(16);
+      const beaconTsSec = Math.floor((firstFrameTime - 100) / 1000);
+      const beaconTsUsec = ((firstFrameTime - 100) % 1000) * 1000;
+      
+      beaconHeader[0] = beaconTsSec & 0xFF; beaconHeader[1] = (beaconTsSec >> 8) & 0xFF;
+      beaconHeader[2] = (beaconTsSec >> 16) & 0xFF; beaconHeader[3] = (beaconTsSec >> 24) & 0xFF;
+      beaconHeader[4] = beaconTsUsec & 0xFF; beaconHeader[5] = (beaconTsUsec >> 8) & 0xFF;
+      beaconHeader[6] = (beaconTsUsec >> 16) & 0xFF; beaconHeader[7] = (beaconTsUsec >> 24) & 0xFF;
+      beaconHeader[8] = beaconBytes.length & 0xFF; beaconHeader[9] = (beaconBytes.length >> 8) & 0xFF;
+      beaconHeader[10] = (beaconBytes.length >> 16) & 0xFF; beaconHeader[11] = (beaconBytes.length >> 24) & 0xFF;
+      beaconHeader[12] = beaconBytes.length & 0xFF; beaconHeader[13] = (beaconBytes.length >> 8) & 0xFF;
+      beaconHeader[14] = (beaconBytes.length >> 16) & 0xFF; beaconHeader[15] = (beaconBytes.length >> 24) & 0xFF;
+      
+      records.push(beaconHeader);
+      records.push(beaconBytes);
+      
+      // 2. Add all validated, cleaned EAPOL frames
       for (const frame of frames) {
         const rawBytes = hexToBytes(frame.data);
         const recordHeader = new Uint8Array(16);
@@ -758,23 +674,16 @@
       const a = document.createElement('a');
       a.href = url;
       
-      let filename;
-      if (ssid && ssid.length > 0) {
-        const safeSsid = ssid.replace(/[^\w\s-]/g, '').trim().replace(/\s+/g, '_');
-        filename = (safeSsid || 'UNKNOWN') + '_' + bssid.replace(/:/g, '-') + '_handshake.pcap';
-      } else {
-        filename = bssid.replace(/:/g, '-') + '_handshake.pcap';
-      }
-      a.download = filename;
+      const safeSsid = (ssid || "UNKNOWN").replace(/[^\w\s-]/g, '').trim().replace(/\s+/g, '_');
+      a.download = `${safeSsid}_${bssid.replace(/:/g, '-')}_handshake.pcap`;
       
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
       
-      logToTerminal(`Saved: ${filename}`, "success");
+      logToTerminal(`Saved: ${a.download}`, "success");
       logToTerminal("> Continuing to monitor for handshakes...", "info");
-      logToTerminal("> Awaiting natural client connections...", "info");
     }
 
     function updateUI(data) {
@@ -789,6 +698,12 @@
 
       if (data.event === "EAPOL") {
         const bssid = data.bssid;
+        
+        // Prevent multiple PCAP downloads from WiFi retransmissions
+        if (savedHandshakes[bssid] && (Date.now() - savedHandshakes[bssid] < 15000)) {
+          return;
+        }
+
         const ssid = data.ssid || "";
         if (!handshakeBuffers[bssid]) {
           handshakeBuffers[bssid] = { messages: new Set(), frames: [], timer: null, ssid: ssid };
@@ -796,89 +711,108 @@
         const hb = handshakeBuffers[bssid];
         
         if (ssid && !hb.ssid) hb.ssid = ssid;
+        if (data.msg >= 1 && data.msg <= 4) hb.messages.add(data.msg);
         
-        if (data.msg >= 1 && data.msg <= 4) {
-          hb.messages.add(data.msg);
+        if (data.len < 100) {
+          logToTerminal(`[WARNING] Frame ${data.msg} too small (${data.len} bytes), may be incomplete`, 'warn');
         }
         
-        hb.frames.push({
-          ch: data.ch,
-          src: data.src,
-          dst: data.dst,
-          bssid: data.bssid,
-          len: data.len,
-          data: data.data,
-          timestamp: Date.now()
-        });
+        // Prevent adding exact duplicate frames (retransmissions)
+        const isDuplicate = hb.frames.some(f => f.data === data.data);
+        if (!isDuplicate) {
+          hb.frames.push({
+            ch: data.ch, src: data.src, dst: data.dst, bssid: data.bssid,
+            len: data.len, msg: data.msg, // CRITICAL: Store message number for cleaning
+            data: data.data, timestamp: Date.now()
+          });
+        }
 
         if (hb.timer) clearTimeout(hb.timer);
 
-        logToTerminal(`EAPOL-Key Message ${data.msg} captured on CH ${data.ch}`, 'info');
-        logToTerminal(`  SSID: ${hb.ssid || 'HIDDEN/UNKNOWN'}`, 'info');
-        logToTerminal(`  SRC: ${data.src}`, 'info');
-        logToTerminal(`  DST: ${data.dst}`, 'info');
-        logToTerminal(`  BSSID: ${data.bssid} | Len: ${data.len} bytes`, 'info');
+        logToTerminal(`EAPOL-Key Message ${data.msg} captured on CH ${data.ch} (${data.len} bytes)`, 'info');
         
-        const hasM1 = hb.messages.has(1);
-        const hasM2 = hb.messages.has(2);
-        const hasM3 = hb.messages.has(3);
-        const hasM4 = hb.messages.has(4);
+        const hasM1 = hb.messages.has(1), hasM2 = hb.messages.has(2);
+        const hasM3 = hb.messages.has(3), hasM4 = hb.messages.has(4);
         
-        logToTerminal(`[REQUIREMENTS] M1:${hasM1?'Y':'N'} | M2:${hasM2?'Y':'N'} | M3:${hasM3?'Y':'N'} | M4:${hasM4?'Y':'N'} (Need M1+M2 or M2+M3)`, 'capture');
+        logToTerminal(`[STATUS] M1:${hasM1?'✓':'✗'} | M2:${hasM2?'✓':'✗'} | M3:${hasM3?'✓':'✗'} | M4:${hasM4?'✓':'✗'} | Frames: ${hb.frames.length}`, 'capture');
         
         addHistoryEntry('sniffHistory', 'EAPOL', {
-          src: data.src,
-          dst: data.dst,
-          bssid: data.bssid,
-          ssid: hb.ssid,
-          len: data.len,
-          frameType: `EAPOL-Key (Message ${data.msg})`,
-          hexData: data.data.substring(0, 40) + '...'
+          src: data.src, dst: data.dst, bssid: data.bssid, ssid: hb.ssid,
+          len: data.len, frameType: `EAPOL-Key (Message ${data.msg})`, hexData: data.data.substring(0, 40) + '...'
         });
 
-        if ((hasM1 && hasM2) || (hasM2 && hasM3)) {
-          logToTerminal(`[SUCCESS] Minimum viable handshake captured for ${hb.ssid || bssid}! Saving PCAP...`, 'success');
-          downloadPcap(hb.frames, bssid, hb.ssid);
-          delete handshakeBuffers[bssid];
+        // CRITICAL FIX: Require M1+M2+M3, then CLEAN the frames to prevent Frankenstein handshakes
+        if (hasM1 && hasM2 && hasM3) {
+          logToTerminal(`[SUCCESS] Complete M1+M2+M3 handshake captured! Cleaning and saving PCAP...`, 'success');
+          
+          // Keep ONLY the latest M1, M2, M3 to ensure Nonces match
+          const latestFrames = {};
+          for (const frame of hb.frames) {
+            if (frame.msg >= 1 && frame.msg <= 4) {
+              latestFrames[frame.msg] = frame; // Overwrite with latest
+            }
+          }
+          
+          const cleanFrames = [];
+          if (latestFrames[1]) cleanFrames.push(latestFrames[1]);
+          if (latestFrames[2]) cleanFrames.push(latestFrames[2]);
+          if (latestFrames[3]) cleanFrames.push(latestFrames[3]);
+          if (latestFrames[4]) cleanFrames.push(latestFrames[4]);
+          
+          downloadPcap(cleanFrames, bssid, hb.ssid);
+          
+          savedHandshakes[bssid] = Date.now();
+          setTimeout(() => { delete handshakeBuffers[bssid]; }, 5000);
+        } else if ((hasM1 && hasM2) || (hasM2 && hasM3)) {
+          if (!hb.timer) {
+            hb.timer = setTimeout(() => {
+              if (handshakeBuffers[bssid]) {
+                logToTerminal(`[INFO] Saving partial handshake (M1+M2 or M2+M3 only)...`, 'warn');
+                
+                const latestFrames = {};
+                for (const frame of hb.frames) {
+                  if (frame.msg >= 1 && frame.msg <= 4) latestFrames[frame.msg] = frame;
+                }
+                const cleanFrames = [];
+                if (latestFrames[1]) cleanFrames.push(latestFrames[1]);
+                if (latestFrames[2]) cleanFrames.push(latestFrames[2]);
+                if (latestFrames[3]) cleanFrames.push(latestFrames[3]);
+                
+                downloadPcap(cleanFrames, bssid, hb.ssid);
+                savedHandshakes[bssid] = Date.now();
+                delete handshakeBuffers[bssid];
+              }
+            }, 3000);
+          }
         } else {
           hb.timer = setTimeout(() => {
             if (handshakeBuffers[bssid]) {
               logToTerminal(`[INFO] Handshake attempt for ${bssid} timed out (incomplete).`, 'warn');
               delete handshakeBuffers[bssid];
             }
-          }, 10000);
+          }, 8000);
         }
       }
 
       document.getElementById('uptime').innerText = Math.floor(data.uptime / 1000) + 's';
       document.getElementById('wifiCh').innerText = data.wifiCh;
-      
       document.getElementById('deauthCount').innerText = data.deauthCount;
       document.getElementById('mgmtCount').innerText = data.mgmtCount;
       document.getElementById('lastDeauthSrc').innerText = data.lastDeauthSrc;
       document.getElementById('lastDeauthDst').innerText = data.lastDeauthDst;
       
-      const currentCount = data.deauthCount;
-      const delta = currentCount - lastDeauthCount;
-      lastDeauthCount = currentCount;
-      
+      const delta = data.deauthCount - lastDeauthCount;
+      lastDeauthCount = data.deauthCount;
       deauthRateWindow.push(delta);
-      if (deauthRateWindow.length > 10) {
-        deauthRateWindow.shift(); 
-      }
+      if (deauthRateWindow.length > 10) deauthRateWindow.shift();
       
-      const rate10s = deauthRateWindow.reduce((a, b) => a + b, 0);
-      const currentDeauthState = (delta > 0 || rate10s >= 5); 
-
+      const currentDeauthState = (delta > 0 || deauthRateWindow.reduce((a,b)=>a+b,0) >= 5);
       const deauthStatusEl = document.getElementById('isDeauthDetected');
       deauthStatusEl.innerText = currentDeauthState ? 'DEAUTH DETECTED' : 'SAFE';
       deauthStatusEl.className = currentDeauthState ? 'value warning' : 'value';
 
       if (currentDeauthState && !lastDeauthState) {
-        addHistoryEntry('deauthHistory', 'DEAUTH', {
-          src: data.lastDeauthSrc,
-          dst: data.lastDeauthDst
-        });
+        addHistoryEntry('deauthHistory', 'DEAUTH', { src: data.lastDeauthSrc, dst: data.lastDeauthDst });
       }
       lastDeauthState = currentDeauthState;
       
@@ -887,17 +821,7 @@
       if (data.jamIntensity !== undefined) {
         const intensityEl = document.getElementById('jamIntensity');
         intensityEl.innerText = data.jamIntensity + '%';
-        
-        if (data.isJammed || data.jamIntensity >= 100) { 
-          intensityEl.className = 'value warning';
-          intensityEl.style.color = '#ff0040';
-        } else if (data.jamIntensity >= 30) {
-          intensityEl.className = 'value';
-          intensityEl.style.color = 'var(--term-yellow)';
-        } else {
-          intensityEl.className = 'value';
-          intensityEl.style.color = 'var(--term-green)';
-        }
+        intensityEl.style.color = (data.isJammed || data.jamIntensity >= 100) ? '#ff0040' : (data.jamIntensity >= 30 ? 'var(--term-yellow)' : 'var(--term-green)');
       }
       
       const floodEl = document.getElementById('isPacketFlood');
@@ -906,42 +830,19 @@
       
       const jamEl = document.getElementById('isJammed');
       const noisyCh = data.noisyChannels || 0;
-      
-      if (data.isJammed) { 
-        jamEl.innerText = "JAM DETECTED";
-        jamEl.className = "value warning";
-        jamEl.style.color = "#ff0040";
-      } else if (noisyCh >= 3) {
-        jamEl.innerText = "JAM POSSIBLE";
-        jamEl.className = "value";
-        jamEl.style.color = "var(--term-yellow)";
-      } else {
-        jamEl.innerText = "SAFE";
-        jamEl.className = "value";
-        jamEl.style.color = "var(--term-green)";
-      }
+      if (data.isJammed) { jamEl.innerText = "JAM DETECTED"; jamEl.className = "value warning"; jamEl.style.color = "#ff0040"; }
+      else if (noisyCh >= 3) { jamEl.innerText = "JAM POSSIBLE"; jamEl.className = "value"; jamEl.style.color = "var(--term-yellow)"; }
+      else { jamEl.innerText = "SAFE"; jamEl.className = "value"; jamEl.style.color = "var(--term-green)"; }
 
-      const isJamPossible = !data.isJammed && (noisyCh >= 3);
-      if (isJamPossible && !lastJamPossibleState) {
-        addHistoryEntry('jamHistory', 'JAMMING', {
-          noisyCh: data.noisyChannels,
-          flood: data.isPacketFlood,
-          intensity: data.jamIntensity || 0,
-          status: 'JAM POSSIBLE'
-        });
+      if (!data.isJammed && noisyCh >= 3 && !lastJamPossibleState) {
+        addHistoryEntry('jamHistory', 'JAMMING', { noisyCh: data.noisyChannels, flood: data.isPacketFlood, intensity: data.jamIntensity || 0, status: 'JAM POSSIBLE' });
       }
-      lastJamPossibleState = isJamPossible;
+      lastJamPossibleState = !data.isJammed && (noisyCh >= 3);
 
-      const currentJamState = data.isJammed;
-      if (currentJamState && !lastJamState) {
-        addHistoryEntry('jamHistory', 'JAMMING', {
-          noisyCh: data.noisyChannels,
-          flood: data.isPacketFlood,
-          intensity: data.jamIntensity || 0,
-          status: 'JAM DETECTED'
-        });
+      if (data.isJammed && !lastJamState) {
+        addHistoryEntry('jamHistory', 'JAMMING', { noisyCh: data.noisyChannels, flood: data.isPacketFlood, intensity: data.jamIntensity || 0, status: 'JAM DETECTED' });
       }
-      lastJamState = currentJamState;
+      lastJamState = data.isJammed;
       
       document.getElementById('sniffTotalPackets').innerText = data.sniffTotalPackets;
       document.getElementById('lastFrameType').innerText = data.lastFrameType || 'UNKNOWN';
@@ -953,12 +854,9 @@
 
       if (data.lastSniffData && data.lastSniffData !== 'Waiting...' && data.lastSniffData !== lastLoggedSniffData) {
         addHistoryEntry('sniffHistory', 'SNIFFER', {
-          src: data.lastSniffSrc || 'Mac undetected',
-          dst: data.lastSniffDst || 'Mac undetected',
-          bssid: data.lastSniffBssid || 'Mac undetected',
-          len: data.lastSniffLen || 0,
-          frameType: data.lastFrameType || 'Unknown',
-          hexData: data.lastSniffData || ''
+          src: data.lastSniffSrc || 'Mac undetected', dst: data.lastSniffDst || 'Mac undetected',
+          bssid: data.lastSniffBssid || 'Mac undetected', len: data.lastSniffLen || 0,
+          frameType: data.lastFrameType || 'Unknown', hexData: data.lastSniffData || ''
         });
         lastLoggedSniffData = data.lastSniffData;
       }
@@ -966,9 +864,6 @@
       if (data.chActivity) {
         for(let i = 0; i < 13; i++) {
           channelLevels[i] += data.chActivity[i] * 10; 
-        }
-        
-        for(let i = 0; i < 13; i++) {
           waterfallLevels[i] = data.chActivity[i] * 10;
         }
         newWaterfallLineReady = true;
@@ -976,52 +871,15 @@
     }
 
     document.addEventListener('click', async (e) => {
-      if (e.target.classList.contains('oui-btn')) {
-        let mac = e.target.getAttribute('data-mac').trim().replace(/[^0-9A-Fa-f:]/g, '');
-        if (!mac || mac.length < 8) return; 
-        
-        e.target.innerText = "Loading...";
-        e.target.disabled = true;
-        try {
-          const response = await fetch(`https://opensystools.com/api/v1/mac?mac=${encodeURIComponent(mac)}`);
-          if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
-          const data = await response.json();
-          if (data.company) {
-            const fullCompany = data.company;
-            const maxLength = 15;
-            const displayText = fullCompany.length > maxLength ? fullCompany.substring(0, maxLength - 3) + '...' : fullCompany;
-            e.target.innerText = displayText;
-            e.target.style.color = "var(--term-green)";
-            e.target.style.borderColor = "var(--term-green)";
-            const tooltipText = data.company_address ? `${fullCompany} | ${data.company_address}` : fullCompany;
-            e.target.setAttribute('data-full-oui', tooltipText);
-            e.target.title = tooltipText;
-          } else {
-            e.target.innerText = "Unknown";
-            e.target.style.color = "var(--term-dim)";
-            e.target.title = "Unknown Vendor";
-          }
-        } catch (error) {
-          console.error("No Data:", error);
-          e.target.innerText = "No Data";
-          e.target.style.color = "#ff0040";
-          e.target.title = "No Data";
-        }
-        return;
-      }
-
-      if (e.target.classList.contains('ignore-btn') && !e.target.classList.contains('oui-btn')) {
-        if (e.target.closest('#deauthHistory')) {
-          const mac = e.target.getAttribute('data-mac');
-          if (writer) {
-            await writer.write(`IGNORE:${mac}\n`);
-            const entry = e.target.closest('.history-entry');
-            entry.classList.add('ignored-entry');
-            e.target.disabled = true;
-            e.target.innerText = "Ignored";
-            e.target.style.cursor = "default";
-            e.target.style.color = "var(--term-dim)";
-          }
+      if (e.target.classList.contains('ignore-btn')) {
+        const mac = e.target.getAttribute('data-mac');
+        if (writer && mac) {
+          await writer.write(`IGNORE:${mac}\n`);
+          const entry = e.target.closest('.history-entry');
+          if(entry) entry.classList.add('ignored-entry');
+          e.target.disabled = true;
+          e.target.innerText = "Ignored";
+          e.target.style.color = "var(--term-dim)";
         }
       }
     });
