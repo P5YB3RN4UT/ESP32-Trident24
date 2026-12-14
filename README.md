@@ -5,8 +5,6 @@
 <h3 align="center">ESP32 TRIDENT24</h3>
 
 ---
-## NOTE: STILL UNDER DEVELOPMENT - SOME ERRORS IN PCAP EXTRACTION PERSIST
----
 
 ## Summary
 This project involves creating a defensive cybersecurity device using an ESP32 microcontroller that takes a three-pronged approach of passively scanning the 2.4 GHz wireless band. The purpose of which is to display and alert the user of any nearby WiFi activity that might potentially be malicious in nature.
