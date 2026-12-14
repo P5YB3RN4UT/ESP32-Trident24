@@ -550,19 +550,77 @@
 
     function addHistoryEntry(containerId, type, dataObj) {
       const container = document.getElementById(containerId);
+      const timeStr = getTimestamp();
       const entry = document.createElement('div');
       entry.className = 'history-entry';
       let details = '';
+      
       if (type === 'DEAUTH') {
-        details = `<div><span class="history-time">[${getTimestamp()}]</span> <span class="history-type warning">${type}</span> <span style="color: var(--term-dim);">SRC:</span> ${dataObj.src} <span style="color: var(--term-dim);">|</span> <span style="color: var(--term-dim);">DST:</span> ${dataObj.dst} <button class="ignore-btn" data-mac="${dataObj.src}">Ignore SRC</button> <button class="ignore-btn" data-mac="${dataObj.dst}">Ignore DST</button></div>`;
+        const src = dataObj.src || 'UNKNOWN';
+        const dst = dataObj.dst || 'UNKNOWN';
+        details = `<div>
+                     <span class="history-time">[${timeStr}]</span> <span class="history-type warning">${type}</span> 
+                     <span style="color: var(--term-dim);">SRC:</span> ${src} <span style="color: var(--term-dim);">|</span> <span style="color: var(--term-dim);">DST:</span> ${dst}
+                     <button class="ignore-btn" data-mac="${src}">Ignore SRC</button>
+                     <button class="ignore-btn" data-mac="${dst}">Ignore DST</button>
+                     <button class="ignore-btn oui-btn" data-mac="${src}">OUI SRC</button>
+                     <button class="ignore-btn oui-btn" data-mac="${dst}">OUI DST</button>
+                   </div>`;
       } else if (type === 'JAMMING') {
-        details = `<span class="history-time">[${getTimestamp()}]</span> <span class="history-type warning">${type}</span> <span style="color: var(--term-dim); font-size: 10px;">| Status: ${dataObj.status} | Noisy Ch: ${dataObj.noisyCh}/100 | Intensity: ${dataObj.intensity}%</span>`;
-      } else if (type === 'SNIFFER' || type === 'EAPOL') {
-        details = `<div><span class="history-time">[${getTimestamp()}]</span> <span class="history-type" style="color: ${type==='EAPOL'?'#00ffff':'var(--term-yellow)'};">${type}</span> <span style="color: var(--term-dim); font-size: 10px;">| Type: ${dataObj.frameType} | Len: ${dataObj.len} bytes | Data: ${dataObj.hexData}</span><br><span style="color: var(--term-dim);">SSID:</span> ${dataObj.ssid || 'N/A'} | <span style="color: var(--term-dim);">BSSID:</span> ${dataObj.bssid} | <span style="color: var(--term-dim);">SRC:</span> ${dataObj.src} <span style="color: var(--term-dim);">|</span> <span style="color: var(--term-dim);">DST:</span> ${dataObj.dst}</div>`;
+        const statusDisplay = dataObj.status ? `Status: <span style="color:${dataObj.status === 'JAM DETECTED' ? '#ff0040' : 'var(--term-yellow)'}">${dataObj.status}</span> | ` : '';
+        details = `<span class="history-time">[${timeStr}]</span> <span class="history-type warning">${type}</span> <span style="color: var(--term-dim); font-size: 10px;">| ${statusDisplay}Noisy Ch: ${dataObj.noisyCh}/100 | Intensity: ${dataObj.intensity}% | Flood: ${dataObj.flood ? 'YES' : 'NO'}</span>`;
+      } else if (type === 'SNIFFER') {
+        const src = dataObj.src || 'UNKNOWN';
+        const dst = dataObj.dst || 'UNKNOWN';
+        const bssid = dataObj.bssid || 'UNKNOWN';
+        const len = dataObj.len || 0;
+        const frameType = dataObj.frameType || 'Unknown';
+        const hexData = dataObj.hexData || '';
+
+        let srcBtn = (src !== 'Mac undetected' && src !== 'UNKNOWN') ? `<button class="ignore-btn oui-btn" data-mac="${src}">OUI SRC</button>` : '';
+        let dstBtn = (dst !== 'Mac undetected' && dst !== 'UNKNOWN') ? `<button class="ignore-btn oui-btn" data-mac="${dst}">OUI DST</button>` : '';
+        let bssidBtn = (bssid !== 'Mac undetected' && bssid !== 'UNKNOWN') ? `<button class="ignore-btn oui-btn" data-mac="${bssid}">OUI BSSID</button>` : '';
+        
+        let actionButtons = '';
+        if (bssidBtn) actionButtons += bssidBtn + ' ';
+        if (srcBtn) actionButtons += srcBtn + ' ';
+        if (dstBtn) actionButtons += dstBtn;
+        actionButtons = actionButtons.trim();
+
+        details = `<div>
+                     <span class="history-time">[${timeStr}]</span> <span class="history-type warning">${type}</span> <span style="color: var(--term-dim); font-size: 10px;">| Type: ${frameType} | Len: ${len} bytes | Data: ${hexData}</span><br>
+                     <span style="color: var(--term-dim);">BSSID:</span> ${bssid} | <span style="color: var(--term-dim);">SRC:</span> ${src} <span style="color: var(--term-dim);">|</span> <span style="color: var(--term-dim);">DST:</span> ${dst} ${actionButtons}
+                   </div>`;
+      } else if (type === 'EAPOL') {
+        const src = dataObj.src || 'UNKNOWN';
+        const dst = dataObj.dst || 'UNKNOWN';
+        const bssid = dataObj.bssid || 'UNKNOWN';
+        const ssid = dataObj.ssid || 'UNKNOWN';
+        const len = dataObj.len || 0;
+        const frameType = dataObj.frameType || 'EAPOL-Key';
+        const hexData = dataObj.hexData || '';
+
+        let srcBtn = (src !== 'Mac undetected' && src !== 'UNKNOWN') ? `<button class="ignore-btn oui-btn" data-mac="${src}">OUI SRC</button>` : '';
+        let dstBtn = (dst !== 'Mac undetected' && dst !== 'UNKNOWN') ? `<button class="ignore-btn oui-btn" data-mac="${dst}">OUI DST</button>` : '';
+        let bssidBtn = (bssid !== 'Mac undetected' && bssid !== 'UNKNOWN') ? `<button class="ignore-btn oui-btn" data-mac="${bssid}">OUI BSSID</button>` : '';
+
+        let actionButtons = '';
+        if (bssidBtn) actionButtons += bssidBtn + ' ';
+        if (srcBtn) actionButtons += srcBtn + ' ';
+        if (dstBtn) actionButtons += dstBtn;
+        actionButtons = actionButtons.trim();
+
+        details = `<div>
+                     <span class="history-time">[${timeStr}]</span> <span class="history-type" style="color: #00ffff;">${type}</span> <span style="color: var(--term-dim); font-size: 10px;">| Type: ${frameType} | Len: ${len} bytes | Data: ${hexData}</span><br>
+                     <span style="color: var(--term-dim);">SSID:</span> ${ssid} | <span style="color: var(--term-dim);">BSSID:</span> ${bssid} | <span style="color: var(--term-dim);">SRC:</span> ${src} <span style="color: var(--term-dim);">|</span> <span style="color: var(--term-dim);">DST:</span> ${dst} ${actionButtons}
+                   </div>`;
       }
+      
       entry.innerHTML = details;
       container.insertBefore(entry, container.firstChild);
-      while (container.children.length > 1000) container.removeChild(container.lastChild);
+      while (container.children.length > 1000) {
+        container.removeChild(container.lastChild);
+      }
     }
 
     function hexToBytes(hex) {
@@ -871,7 +929,41 @@
     }
 
     document.addEventListener('click', async (e) => {
-      if (e.target.classList.contains('ignore-btn')) {
+      if (e.target.classList.contains('oui-btn')) {
+        let mac = e.target.getAttribute('data-mac').trim().replace(/[^0-9A-Fa-f:]/g, '');
+        if (!mac || mac.length < 8) return; 
+        
+        e.target.innerText = "Loading...";
+        e.target.disabled = true;
+        try {
+          const response = await fetch(`https://opensystools.com/api/v1/mac?mac=${encodeURIComponent(mac)}`);
+          if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
+          const data = await response.json();
+          if (data.company) {
+            const fullCompany = data.company;
+            const maxLength = 15;
+            const displayText = fullCompany.length > maxLength ? fullCompany.substring(0, maxLength - 3) + '...' : fullCompany;
+            e.target.innerText = displayText;
+            e.target.style.color = "var(--term-green)";
+            e.target.style.borderColor = "var(--term-green)";
+            const tooltipText = data.company_address ? `${fullCompany} | ${data.company_address}` : fullCompany;
+            e.target.setAttribute('data-full-oui', tooltipText);
+            e.target.title = tooltipText;
+          } else {
+            e.target.innerText = "Unknown";
+            e.target.style.color = "var(--term-dim)";
+            e.target.title = "Unknown Vendor";
+          }
+        } catch (error) {
+          console.error("No Data:", error);
+          e.target.innerText = "No Data";
+          e.target.style.color = "#ff0040";
+          e.target.title = "No Data";
+        }
+        return;
+      }
+
+      if (e.target.classList.contains('ignore-btn') && !e.target.classList.contains('oui-btn')) {
         const mac = e.target.getAttribute('data-mac');
         if (writer && mac) {
           await writer.write(`IGNORE:${mac}\n`);
