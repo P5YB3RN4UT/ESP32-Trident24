@@ -6,6 +6,7 @@
 #include <Wire.h>
 #include <Adafruit_GFX.h>
 #include <Adafruit_SSD1306.h>
+#include <map> // Added for BSSID to SSID mapping
 
 // ==========================================
 // HARDWARE PIN DEFINITIONS
@@ -86,10 +87,13 @@ uint8_t ignoredMacs[MAX_IGNORED_MACS][6];
 int ignoredMacCount = 0;
 String serialCmdBuffer = "";
 
-// --- NEW: Handshake Capture Mode Variables ---
+// --- Handshake Capture Mode Variables ---
 bool captureMode = false;
 int captureChannelIndex = 0;
-// ---------------------------------------------
+
+// --- SSID Mapping ---
+std::map<String, String> bssidToSsid;
+// -------------------------
 
 // ==========================================
 // TRIDENT LOGO DRAWING FUNCTION
@@ -192,17 +196,54 @@ bool parseMacString(String macStr, uint8_t* mac) {
 void wifi_promiscuous_callback(void* buf, wifi_promiscuous_pkt_type_t type) {
   if (type != WIFI_PKT_MGMT && type != WIFI_PKT_DATA) return;
   
+  // DECLARE THESE ONCE AT THE TOP FOR THE ENTIRE FUNCTION
+  const wifi_promiscuous_pkt_t* pkt = (const wifi_promiscuous_pkt_t*)buf;
+  const wifi_ieee80211_packet_t* ipkt = (const wifi_ieee80211_packet_t*)pkt->payload;
+  const wifi_ieee80211_mac_hdr_t* hdr = &ipkt->hdr;
+
   if (type == WIFI_PKT_MGMT) {
     mgmtCount++;
+    
+    uint16_t fc = hdr->frame_ctrl;
+    // Check for Beacon (0x0080) or Probe Response (0x0050)
+    if ((fc & 0x00F0) == 0x0080 || (fc & 0x00F0) == 0x0050) {
+      if (pkt->rx_ctrl.sig_len > 36) {
+        String bssidStr = macToString(hdr->addr3);
+        
+        if (bssidToSsid.find(bssidStr) == bssidToSsid.end()) {
+          if (bssidToSsid.size() > 100) bssidToSsid.clear(); // Prevent memory leak
+          
+          int ie_offset = 24 + 12; // MAC header + Timestamp + Interval + Capability
+          
+          if (pkt->rx_ctrl.sig_len > ie_offset) {
+            const uint8_t* ies = &pkt->payload[ie_offset];
+            int ies_len = pkt->rx_ctrl.sig_len - ie_offset;
+            
+            int i = 0;
+            while (i < ies_len) {
+              uint8_t tag = ies[i];
+              uint8_t len = ies[i+1];
+              if (i + 2 + len > ies_len) break;
+              
+              if (tag == 0x00) { // SSID tag
+                char ssid[33];
+                int copy_len = (len > 32) ? 32 : len;
+                memcpy(ssid, &ies[i+2], copy_len);
+                ssid[copy_len] = '\0';
+                bssidToSsid[bssidStr] = String(ssid);
+                break;
+              }
+              i += 2 + len;
+            }
+          }
+        }
+      }
+    }
   }
 
   if (currentWifiChannel >= 1 && currentWifiChannel <= 13) {
     channelActivity[currentWifiChannel]++;
   }
-  
-  const wifi_promiscuous_pkt_t* pkt = (const wifi_promiscuous_pkt_t*)buf;
-  const wifi_ieee80211_packet_t* ipkt = (const wifi_ieee80211_packet_t*)pkt->payload;
-  const wifi_ieee80211_mac_hdr_t* hdr = &ipkt->hdr;
   
   // --- DEAUTH DETECTION ---
   if ((hdr->frame_ctrl & 0x00FC) == 0x00C0 || (hdr->frame_ctrl & 0x00FC) == 0x00A0) {
@@ -233,16 +274,12 @@ void wifi_promiscuous_callback(void* buf, wifi_promiscuous_pkt_type_t type) {
             llc[3] == 0x00 && llc[4] == 0x00 && llc[5] == 0x00 &&
             llc[6] == 0x88 && llc[7] == 0x8E) {
           
-          // Ensure it's an EAPOL-Key frame (Type 3) and has enough length for Key Info
           if (llc[9] == 0x03 && pkt->rx_ctrl.sig_len >= mac_len + 8 + 4 + 1 + 2) {
-            
-            // Parse EAPOL-Key Message Number using correct IEEE 802.11 bitmasks
-            // Note: 802.11 fields are Big-Endian, so we shift the first byte left by 8
             uint16_t key_info = (llc[8 + 5] << 8) | llc[8 + 6];
-            bool install = (key_info & 0x0040) != 0; // Bit 6
-            bool key_ack = (key_info & 0x0080) != 0; // Bit 7
-            bool key_mic = (key_info & 0x0100) != 0; // Bit 8
-            bool secure = (key_info & 0x0200) != 0;  // Bit 9
+            bool install = (key_info & 0x0040) != 0; 
+            bool key_ack = (key_info & 0x0080) != 0; 
+            bool key_mic = (key_info & 0x0100) != 0; 
+            bool secure = (key_info & 0x0200) != 0;  
             
             int msg_num = 0;
             if (key_ack && !key_mic && !secure) msg_num = 1;
@@ -253,6 +290,12 @@ void wifi_promiscuous_callback(void* buf, wifi_promiscuous_pkt_type_t type) {
             String src = macToString(hdr->addr2);
             String dst = macToString(hdr->addr1);
             String bssid = macToString(hdr->addr3);
+            
+            // Lookup SSID
+            String ssid = "";
+            if (bssidToSsid.find(bssid) != bssidToSsid.end()) {
+              ssid = bssidToSsid[bssid];
+            }
             
             String hexStr = "";
             int limit = pkt->rx_ctrl.sig_len;
@@ -267,6 +310,7 @@ void wifi_promiscuous_callback(void* buf, wifi_promiscuous_pkt_type_t type) {
             Serial.print(",\"src\":\""); Serial.print(src); Serial.print("\"");
             Serial.print(",\"dst\":\""); Serial.print(dst); Serial.print("\"");
             Serial.print(",\"bssid\":\""); Serial.print(bssid); Serial.print("\"");
+            Serial.print(",\"ssid\":\""); Serial.print(ssid); Serial.print("\"");
             Serial.print(",\"len\":"); Serial.print(limit);
             Serial.print(",\"msg\":"); Serial.print(msg_num);
             Serial.print(",\"data\":\""); Serial.print(hexStr); Serial.print("\"}\n");
@@ -390,7 +434,6 @@ void setup() {
   WiFi.mode(WIFI_STA);
   WiFi.disconnect();
   
-  // Optimize promiscuous filter for handshake capture (MGMT + DATA)
   wifi_promiscuous_filter_t filt = { .filter_mask = WIFI_PROMIS_FILTER_MASK_MGMT | WIFI_PROMIS_FILTER_MASK_DATA };
   esp_wifi_set_promiscuous_filter(&filt);
   esp_wifi_set_promiscuous(true);
@@ -490,7 +533,7 @@ void loop() {
       char c = Serial.read();
       if (c == '\n' || c == '\r') {
         if (serialCmdBuffer.length() > 0) {
-          serialCmdBuffer.trim(); // Ensure clean comparison
+          serialCmdBuffer.trim(); 
           
           if (serialCmdBuffer.startsWith("IGNORE:")) {
             String macStr = serialCmdBuffer.substring(7);
@@ -507,7 +550,7 @@ void loop() {
             captureChannelIndex = 0;
             currentWifiChannel = 1;
             esp_wifi_set_channel(currentWifiChannel, WIFI_SECOND_CHAN_NONE);
-            lastChannelHop = now; // Reset timer to enforce immediate dwell
+            lastChannelHop = now; 
             Serial.println("{\"event\":\"CAPTURE_STARTED\"}");
           } 
           else if (serialCmdBuffer == "HANDSHAKE_CAPTURE:OFF") {
@@ -618,23 +661,19 @@ void loop() {
       lastSniffData = hexStr;
     }
 
-    // --- SMART CHANNEL HOPPING LOGIC ---
-    unsigned long hopInterval = captureMode ? 4000 : 300; // 4s dwell for capture, 300ms for normal
+    unsigned long hopInterval = captureMode ? 4000 : 300; 
     
     if (now - lastChannelHop > hopInterval) {
       lastChannelHop = now;
       if (captureMode) {
-        // Slow hop on non-overlapping channels (1, 6, 11) to maximize handshake capture probability
         int captureChannels[] = {1, 6, 11};
         captureChannelIndex = (captureChannelIndex + 1) % 3;
         currentWifiChannel = captureChannels[captureChannelIndex];
       } else {
-        // Normal rapid channel hopping
         currentWifiChannel = (currentWifiChannel % 13) + 1;
       }
       esp_wifi_set_channel(currentWifiChannel, WIFI_SECOND_CHAN_NONE);
     }
-    // -----------------------------------
 
     if (!webUIMode && now - lastDisplayUpdate > 250) {
       lastDisplayUpdate = now;

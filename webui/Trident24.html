@@ -12,9 +12,7 @@
       --term-yellow: #ffff00;
       --panel-border: 1px solid #00ff41;
     }
-    * {
-      box-sizing: border-box;
-    }
+    * { box-sizing: border-box; }
     body {
       background-color: var(--bg-color);
       color: var(--term-green);
@@ -239,9 +237,7 @@
       height: 100%;
       display: block;
     }
-    #waterfallGridCanvas {
-      pointer-events: none;
-    }
+    #waterfallGridCanvas { pointer-events: none; }
 
     .analyzer-header {
       font-size: 10px;
@@ -404,7 +400,7 @@
         await writer.write("HANDSHAKE_CAPTURE:ON\n");
         logToTerminal("> Engaging DEEP CAPTURE mode. Slowing channel hop to 1, 6, 11. Throttling background tasks.", "capture");
         captureBtn.innerText = "DISABLE DEEP CAPTURE MODE";
-        captureBtn.style.color = "#ff0040"; // Red
+        captureBtn.style.color = "#ff0040"; 
         captureBtn.style.borderColor = "#ff0040";
         isCaptureActive = true;
       }
@@ -685,6 +681,7 @@
         const src = dataObj.src || 'UNKNOWN';
         const dst = dataObj.dst || 'UNKNOWN';
         const bssid = dataObj.bssid || 'UNKNOWN';
+        const ssid = dataObj.ssid || 'UNKNOWN';
         const len = dataObj.len || 0;
         const frameType = dataObj.frameType || 'EAPOL-Key';
         const hexData = dataObj.hexData || '';
@@ -701,7 +698,7 @@
 
         details = `<div>
                      <span class="history-time">[${timeStr}]</span> <span class="history-type" style="color: #00ffff;">${type}</span> <span style="color: var(--term-dim); font-size: 10px;">| Type: ${frameType} | Len: ${len} bytes | Data: ${hexData}</span><br>
-                     <span style="color: var(--term-dim);">BSSID:</span> ${bssid} | <span style="color: var(--term-dim);">SRC:</span> ${src} <span style="color: var(--term-dim);">|</span> <span style="color: var(--term-dim);">DST:</span> ${dst} ${actionButtons}
+                     <span style="color: var(--term-dim);">SSID:</span> ${ssid} | <span style="color: var(--term-dim);">BSSID:</span> ${bssid} | <span style="color: var(--term-dim);">SRC:</span> ${src} <span style="color: var(--term-dim);">|</span> <span style="color: var(--term-dim);">DST:</span> ${dst} ${actionButtons}
                    </div>`;
       }
       
@@ -721,7 +718,7 @@
       return bytes;
     }
 
-    function downloadPcap(frames, bssid) {
+    function downloadPcap(frames, bssid, ssid) {
       if (frames.length === 0) {
         logToTerminal("Error: No EAPOL frames in buffer.", "warn");
         return;
@@ -761,7 +758,13 @@
       const a = document.createElement('a');
       a.href = url;
       
-      const filename = bssid.replace(/:/g, '-') + '_handshake.pcap';
+      let filename;
+      if (ssid && ssid.length > 0) {
+        const safeSsid = ssid.replace(/[^\w\s-]/g, '').trim().replace(/\s+/g, '_');
+        filename = (safeSsid || 'UNKNOWN') + '_' + bssid.replace(/:/g, '-') + '_handshake.pcap';
+      } else {
+        filename = bssid.replace(/:/g, '-') + '_handshake.pcap';
+      }
       a.download = filename;
       
       document.body.appendChild(a);
@@ -786,10 +789,13 @@
 
       if (data.event === "EAPOL") {
         const bssid = data.bssid;
+        const ssid = data.ssid || "";
         if (!handshakeBuffers[bssid]) {
-          handshakeBuffers[bssid] = { messages: new Set(), frames: [], timer: null };
+          handshakeBuffers[bssid] = { messages: new Set(), frames: [], timer: null, ssid: ssid };
         }
         const hb = handshakeBuffers[bssid];
+        
+        if (ssid && !hb.ssid) hb.ssid = ssid;
         
         if (data.msg >= 1 && data.msg <= 4) {
           hb.messages.add(data.msg);
@@ -808,37 +814,33 @@
         if (hb.timer) clearTimeout(hb.timer);
 
         logToTerminal(`EAPOL-Key Message ${data.msg} captured on CH ${data.ch}`, 'info');
+        logToTerminal(`  SSID: ${hb.ssid || 'HIDDEN/UNKNOWN'}`, 'info');
         logToTerminal(`  SRC: ${data.src}`, 'info');
         logToTerminal(`  DST: ${data.dst}`, 'info');
         logToTerminal(`  BSSID: ${data.bssid} | Len: ${data.len} bytes`, 'info');
         
-        // --- NEW: Real-time Requirements Tracker ---
         const hasM1 = hb.messages.has(1);
         const hasM2 = hb.messages.has(2);
         const hasM3 = hb.messages.has(3);
         const hasM4 = hb.messages.has(4);
         
         logToTerminal(`[REQUIREMENTS] M1:${hasM1?'Y':'N'} | M2:${hasM2?'Y':'N'} | M3:${hasM3?'Y':'N'} | M4:${hasM4?'Y':'N'} (Need M1+M2 or M2+M3)`, 'capture');
-        // -------------------------------------------
         
         addHistoryEntry('sniffHistory', 'EAPOL', {
           src: data.src,
           dst: data.dst,
           bssid: data.bssid,
+          ssid: hb.ssid,
           len: data.len,
           frameType: `EAPOL-Key (Message ${data.msg})`,
           hexData: data.data.substring(0, 40) + '...'
         });
 
-        // --- UPDATED: Check for Minimum Viable Handshake ---
-        // Aircrack-ng / Hashcat only need the MIC and Nonces. 
-        // This requires either (Message 1 + Message 2) OR (Message 2 + Message 3).
         if ((hasM1 && hasM2) || (hasM2 && hasM3)) {
-          logToTerminal(`[SUCCESS] Minimum viable handshake captured for ${bssid}! Saving PCAP...`, 'success');
-          downloadPcap(hb.frames, bssid);
+          logToTerminal(`[SUCCESS] Minimum viable handshake captured for ${hb.ssid || bssid}! Saving PCAP...`, 'success');
+          downloadPcap(hb.frames, bssid, hb.ssid);
           delete handshakeBuffers[bssid];
         } else {
-          // Set a 10-second timeout to clear stale/incomplete handshake attempts
           hb.timer = setTimeout(() => {
             if (handshakeBuffers[bssid]) {
               logToTerminal(`[INFO] Handshake attempt for ${bssid} timed out (incomplete).`, 'warn');
