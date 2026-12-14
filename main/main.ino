@@ -86,6 +86,11 @@ uint8_t ignoredMacs[MAX_IGNORED_MACS][6];
 int ignoredMacCount = 0;
 String serialCmdBuffer = "";
 
+// --- NEW: Handshake Capture Mode Variables ---
+bool captureMode = false;
+int captureChannelIndex = 0;
+// ---------------------------------------------
+
 // ==========================================
 // TRIDENT LOGO DRAWING FUNCTION
 // ==========================================
@@ -385,6 +390,7 @@ void setup() {
   WiFi.mode(WIFI_STA);
   WiFi.disconnect();
   
+  // Optimize promiscuous filter for handshake capture (MGMT + DATA)
   wifi_promiscuous_filter_t filt = { .filter_mask = WIFI_PROMIS_FILTER_MASK_MGMT | WIFI_PROMIS_FILTER_MASK_DATA };
   esp_wifi_set_promiscuous_filter(&filt);
   esp_wifi_set_promiscuous(true);
@@ -484,6 +490,8 @@ void loop() {
       char c = Serial.read();
       if (c == '\n' || c == '\r') {
         if (serialCmdBuffer.length() > 0) {
+          serialCmdBuffer.trim(); // Ensure clean comparison
+          
           if (serialCmdBuffer.startsWith("IGNORE:")) {
             String macStr = serialCmdBuffer.substring(7);
             uint8_t mac[6];
@@ -493,6 +501,21 @@ void loop() {
                 ignoredMacCount++;
               }
             }
+          } 
+          else if (serialCmdBuffer == "HANDSHAKE_CAPTURE:ON") {
+            captureMode = true;
+            captureChannelIndex = 0;
+            currentWifiChannel = 1;
+            esp_wifi_set_channel(currentWifiChannel, WIFI_SECOND_CHAN_NONE);
+            lastChannelHop = now; // Reset timer to enforce immediate dwell
+            Serial.println("{\"event\":\"CAPTURE_STARTED\"}");
+          } 
+          else if (serialCmdBuffer == "HANDSHAKE_CAPTURE:OFF") {
+            captureMode = false;
+            currentWifiChannel = 1;
+            esp_wifi_set_channel(currentWifiChannel, WIFI_SECOND_CHAN_NONE);
+            lastChannelHop = now;
+            Serial.println("{\"event\":\"CAPTURE_STOPPED\"}");
           }
           serialCmdBuffer = "";
         }
@@ -595,11 +618,23 @@ void loop() {
       lastSniffData = hexStr;
     }
 
-    if (now - lastChannelHop > 300) {
+    // --- SMART CHANNEL HOPPING LOGIC ---
+    unsigned long hopInterval = captureMode ? 4000 : 300; // 4s dwell for capture, 300ms for normal
+    
+    if (now - lastChannelHop > hopInterval) {
       lastChannelHop = now;
-      currentWifiChannel = (currentWifiChannel % 13) + 1;
+      if (captureMode) {
+        // Slow hop on non-overlapping channels (1, 6, 11) to maximize handshake capture probability
+        int captureChannels[] = {1, 6, 11};
+        captureChannelIndex = (captureChannelIndex + 1) % 3;
+        currentWifiChannel = captureChannels[captureChannelIndex];
+      } else {
+        // Normal rapid channel hopping
+        currentWifiChannel = (currentWifiChannel % 13) + 1;
+      }
       esp_wifi_set_channel(currentWifiChannel, WIFI_SECOND_CHAN_NONE);
     }
+    // -----------------------------------
 
     if (!webUIMode && now - lastDisplayUpdate > 250) {
       lastDisplayUpdate = now;

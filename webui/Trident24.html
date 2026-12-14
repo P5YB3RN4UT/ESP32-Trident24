@@ -111,7 +111,8 @@
     .terminal-line { margin: 0; padding: 0; }
     .terminal-line.success { color: #00ffff; text-shadow: 0 0 4px #00ffff; }
     .terminal-line.info { color: var(--term-dim); }
-    .terminal-line.warn { color: var(--term-yellow); }
+    .terminal-line.warn { color: var(--term-yellow); text-shadow: 0 0 4px var(--term-yellow); }
+    .terminal-line.capture { color: var(--term-yellow); text-shadow: 0 0 4px var(--term-yellow); }
     
     .cyber-btn {
       background: transparent;
@@ -125,6 +126,7 @@
       letter-spacing: 1px;
       transition: all 0.2s;
       box-shadow: 0 0 5px rgba(0, 255, 65, 0.2);
+      width: 100%;
     }
     .cyber-btn:hover { 
       background: var(--term-green); 
@@ -184,6 +186,7 @@
       text-transform: uppercase;
       letter-spacing: 1px;
       margin-bottom: 10px;
+      width: 100%;
     }
     #connectBtn:hover { background: var(--term-green); color: var(--bg-color); }
     #connectBtn:disabled { border-color: var(--term-dim); color: var(--term-dim); cursor: not-allowed; }
@@ -262,6 +265,7 @@
     <div class="overview-content">
       <div class="overview-left">
         <button id="connectBtn">CONNECT TO TRIDENT24 (USB)</button>
+        <button id="captureHandshakeBtn" class="cyber-btn" style="margin-top: 10px; margin-bottom: 15px;">ENABLE DEEP CAPTURE MODE</button>
         <div class="data-row"><span class="label">STATUS:</span> <span class="value" id="connStatus">DISCONNECTED</span></div>
         <div class="data-row"><span class="label">UPTIME:</span> <span class="value" id="uptime">0s</span></div>
         <div class="data-row"><span class="label">WIFI CH:</span> <span class="value" id="wifiCh">-</span></div>
@@ -333,6 +337,7 @@
     let writer;
     let keepReading = false;
     let connectBtn = document.getElementById('connectBtn');
+    let captureBtn = document.getElementById('captureHandshakeBtn');
     let connStatus = document.getElementById('connStatus');
     let serialLog = document.getElementById('serialLog');
     
@@ -349,9 +354,9 @@
 
     let noSignalColor = '#002200'; 
     
-    // Track handshake progress per BSSID
     let handshakeBuffers = {};
     let handshakeSaveCount = 0;
+    let isCaptureActive = false;
 
     connectBtn.addEventListener('click', async () => {
       if (!("serial" in navigator)) {
@@ -378,6 +383,30 @@
       } catch (err) {
         console.error("Connection failed:", err);
         serialLog.innerText = "Connection failed: " + err.message;
+      }
+    });
+
+    captureBtn.addEventListener('click', async () => {
+      if (!writer) {
+        logToTerminal("> Please connect to TRIDENT24 first.", "warn");
+        return;
+      }
+
+      if (isCaptureActive) {
+        await writer.write("HANDSHAKE_CAPTURE:OFF\n");
+        logToTerminal("> Disengaging deep capture mode. Resuming normal rapid channel hopping.", "info");
+        captureBtn.innerText = "ENABLE DEEP CAPTURE MODE";
+        captureBtn.style.color = "var(--term-green)";
+        captureBtn.style.borderColor = "var(--term-green)";
+        captureBtn.disabled = false;
+        isCaptureActive = false;
+      } else {
+        await writer.write("HANDSHAKE_CAPTURE:ON\n");
+        logToTerminal("> Engaging DEEP CAPTURE mode. Slowing channel hop to 1, 6, 11. Throttling background tasks.", "capture");
+        captureBtn.innerText = "DISABLE DEEP CAPTURE MODE";
+        captureBtn.style.color = "#ff0040"; // Red
+        captureBtn.style.borderColor = "#ff0040";
+        isCaptureActive = true;
       }
     });
 
@@ -416,6 +445,13 @@
         keepReading = false;
         connectBtn.disabled = false;
         connectBtn.innerText = "CONNECT TO TRIDENT24 (USB)";
+        
+        captureBtn.innerText = "ENABLE DEEP CAPTURE MODE";
+        captureBtn.style.color = "var(--term-green)";
+        captureBtn.style.borderColor = "var(--term-green)";
+        captureBtn.disabled = false;
+        isCaptureActive = false;
+        
         connStatus.innerHTML = "DISCONNECTED <span class='cursor'>_</span>";
       }
     }
@@ -739,6 +775,15 @@
     }
 
     function updateUI(data) {
+      if (data.event === "CAPTURE_STOPPED") {
+        logToTerminal("> Deep capture mode disengaged. Resuming normal operations.", "info");
+        captureBtn.innerText = "ENABLE DEEP CAPTURE MODE";
+        captureBtn.style.color = "var(--term-green)";
+        captureBtn.style.borderColor = "var(--term-green)";
+        captureBtn.disabled = false;
+        isCaptureActive = false;
+      }
+
       if (data.event === "EAPOL") {
         const bssid = data.bssid;
         if (!handshakeBuffers[bssid]) {
@@ -746,7 +791,6 @@
         }
         const hb = handshakeBuffers[bssid];
         
-        // Only count valid 4-way handshake messages (1, 2, 3, or 4)
         if (data.msg >= 1 && data.msg <= 4) {
           hb.messages.add(data.msg);
         }
@@ -761,13 +805,21 @@
           timestamp: Date.now()
         });
 
-        // Clear existing timeout for this BSSID
         if (hb.timer) clearTimeout(hb.timer);
 
         logToTerminal(`EAPOL-Key Message ${data.msg} captured on CH ${data.ch}`, 'info');
         logToTerminal(`  SRC: ${data.src}`, 'info');
         logToTerminal(`  DST: ${data.dst}`, 'info');
         logToTerminal(`  BSSID: ${data.bssid} | Len: ${data.len} bytes`, 'info');
+        
+        // --- NEW: Real-time Requirements Tracker ---
+        const hasM1 = hb.messages.has(1);
+        const hasM2 = hb.messages.has(2);
+        const hasM3 = hb.messages.has(3);
+        const hasM4 = hb.messages.has(4);
+        
+        logToTerminal(`[REQUIREMENTS] M1:${hasM1?'Y':'N'} | M2:${hasM2?'Y':'N'} | M3:${hasM3?'Y':'N'} | M4:${hasM4?'Y':'N'} (Need M1+M2 or M2+M3)`, 'capture');
+        // -------------------------------------------
         
         addHistoryEntry('sniffHistory', 'EAPOL', {
           src: data.src,
@@ -778,11 +830,13 @@
           hexData: data.data.substring(0, 40) + '...'
         });
 
-        // Check if we have all 4 messages for a complete handshake
-        if (hb.messages.size === 4) {
-          logToTerminal(`[SUCCESS] Full 4-Way Handshake captured for ${bssid}! Saving PCAP...`, 'success');
+        // --- UPDATED: Check for Minimum Viable Handshake ---
+        // Aircrack-ng / Hashcat only need the MIC and Nonces. 
+        // This requires either (Message 1 + Message 2) OR (Message 2 + Message 3).
+        if ((hasM1 && hasM2) || (hasM2 && hasM3)) {
+          logToTerminal(`[SUCCESS] Minimum viable handshake captured for ${bssid}! Saving PCAP...`, 'success');
           downloadPcap(hb.frames, bssid);
-          delete handshakeBuffers[bssid]; // Clean up buffer
+          delete handshakeBuffers[bssid];
         } else {
           // Set a 10-second timeout to clear stale/incomplete handshake attempts
           hb.timer = setTimeout(() => {
